@@ -1,0 +1,688 @@
+<Window x:Class="SteamMhConfigTool.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SteamBackdrop 主题配置"
+        Width="1040" Height="710" MinWidth="940" MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Background="#181A1F"
+        Foreground="#E6E9EF"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        AllowDrop="True"
+        Drop="Window_Drop"
+        DragOver="Window_DragOver">
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ==================== TOP HEADER (PACK + MODE MANAGER) ==================== -->
+        <Border Grid.Row="0" Background="#20232A" BorderBrush="#323743" BorderThickness="1"
+                CornerRadius="3" Padding="12,8" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="155"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="185"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Text="美化包：" FontSize="12.5" FontWeight="SemiBold" Foreground="#ECEFF4"
+                               VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <ComboBox Grid.Column="1" x:Name="CmbPack" SelectionChanged="CmbPack_SelectionChanged"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="6,0,14,0">
+                        <Button Content="新建" Style="{StaticResource FlatBtn}" Padding="8,4" Margin="0,0,4,0" Click="BtnNewPack_Click"/>
+                        <Button Content="复制" Style="{StaticResource FlatBtn}" Padding="8,4" Margin="0,0,4,0" Click="BtnClonePack_Click"/>
+                        <Button Content="包目录" Style="{StaticResource FlatBtn}" Padding="8,4" Click="BtnOpenPacksDir_Click"/>
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="3" Text="模式：" FontSize="12.5" FontWeight="SemiBold" Foreground="#ECEFF4"
+                               VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <ComboBox Grid.Column="4" x:Name="CmbRunMode" SelectionChanged="CmbRunMode_SelectionChanged">
+                        <ComboBoxItem Content="DLL 代理模式 (无感直启)" Tag="dll"/>
+                        <ComboBoxItem Content="index.html 补丁 (零DLL)" Tag="html-patch"/>
+                    </ComboBox>
+
+                    <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnRepatchHtml" Content="重新打补丁" Style="{StaticResource PrimaryBtn}"
+                                Padding="9,4" Visibility="Collapsed" Margin="0,0,6,0" Click="BtnRepatchHtml_Click"/>
+                        <Button x:Name="BtnCreateShortcut" Content="桌面快捷方式" Style="{StaticResource FlatBtn}"
+                                Padding="9,4" Visibility="Collapsed" Margin="0,0,10,0" Click="BtnCreateShortcut_Click"/>
+                        <Button x:Name="BtnDeploySteam" Content="一键安装到 Steam" Style="{StaticResource PrimaryBtn}"
+                                Padding="9,4" Visibility="Collapsed" Margin="0,0,10,0" Click="BtnDeploySteam_Click"/>
+                        <CheckBox x:Name="ChkEnabled" Content="启用美化" IsChecked="True"
+                                  Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Grid.Row="1" x:Name="TxtSteamTarget" Text="正在检测 Steam 目录..."
+                           FontSize="11.5" Foreground="#8C95A3" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+        </Border>
+
+        <!-- ==================== MAIN BODY ==================== -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.24*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="0.90*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT: LIVE PREVIEW -->
+            <Border Grid.Column="0" Background="#20232A" BorderBrush="#323743" BorderThickness="1"
+                    CornerRadius="3" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Target Interface Selector + Live Steam Capture -->
+                    <Grid Grid.Row="0" Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="195"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="目标界面：" FontSize="12.5" Foreground="#B2BAC6" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox Grid.Column="1" x:Name="CmbTargetPage" SelectionChanged="CmbTargetPage_SelectionChanged">
+                            <ComboBoxItem Content="主界面 / 游戏库 (MainBG)" Tag="main"/>
+                            <ComboBoxItem Content="好友列表 (FriendsBG)" Tag="friends"/>
+                            <ComboBoxItem Content="聊天窗口 (ChatBG)" Tag="chat"/>
+                            <ComboBoxItem Content="登录界面 (LoginBG)" Tag="login"/>
+                            <ComboBoxItem Content="设置与属性弹窗 (SettingsBG)" Tag="settings"/>
+                            <ComboBoxItem Content="游戏内覆盖层 (OverlayBG)" Tag="overlay"/>
+                        </ComboBox>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <Button x:Name="BtnPullLive" Content="拉取实机" Style="{StaticResource FlatBtn}"
+                                    Padding="9,4" FontSize="12" Margin="0,0,8,0" Click="BtnPullLive_Click"/>
+                            <CheckBox x:Name="ChkUseLiveCapture" Content="实机画面" IsChecked="True" FontSize="12"
+                                      Checked="ChkUseLiveCapture_Changed" Unchecked="ChkUseLiveCapture_Changed"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="3" Text="可拖图进预览区" FontSize="11"
+                                   Foreground="#7F8794" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <!-- LIVE STEAM PREVIEW CANVAS -->
+                    <Border Grid.Row="1" CornerRadius="2" BorderBrush="#3A404E" BorderThickness="1"
+                            ClipToBounds="True" Background="#101318" MinHeight="320">
+                        <Grid x:Name="PreviewStage" ClipToBounds="True">
+
+                            <!-- LAYER 1: Wallpaper Source -->
+                            <Grid x:Name="PreviewWallpaperSource" ClipToBounds="True">
+                                <Grid x:Name="DefaultVectorBg">
+                                    <Grid.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#0B2435" Offset="0"/>
+                                            <GradientStop Color="#113C4F" Offset="0.48"/>
+                                            <GradientStop Color="#0C1D30" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Grid.Background>
+                                    <Ellipse Width="320" Height="320" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                             Margin="0,-80,-60,0" Opacity="0.42">
+                                        <Ellipse.Fill>
+                                            <RadialGradientBrush>
+                                                <GradientStop Color="#39C5BB" Offset="0"/>
+                                                <GradientStop Color="#0039C5BB" Offset="1"/>
+                                            </RadialGradientBrush>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                    <Ellipse Width="260" Height="260" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                             Margin="-60,0,0,-70" Opacity="0.34">
+                                        <Ellipse.Fill>
+                                            <RadialGradientBrush>
+                                                <GradientStop Color="#38BDF8" Offset="0"/>
+                                                <GradientStop Color="#0038BDF8" Offset="1"/>
+                                            </RadialGradientBrush>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                </Grid>
+
+                                <Image x:Name="PreviewBgImage" Stretch="UniformToFill"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
+
+                                <MediaElement x:Name="PreviewBgVideo" LoadedBehavior="Manual" UnloadedBehavior="Stop"
+                                              IsMuted="True" Stretch="UniformToFill"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Visibility="Collapsed"
+                                              MediaEnded="PreviewBgVideo_MediaEnded"
+                                              MediaFailed="PreviewBgVideo_MediaFailed"/>
+
+                                <Rectangle x:Name="PreviewGlobalScrim" Fill="#05090E" Opacity="0.14"/>
+                            </Grid>
+
+                            <!-- MINI STEAM MAIN / LIBRARY UI -->
+                            <Grid x:Name="MiniMainUi">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="44"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="26"/>
+                                </Grid.RowDefinitions>
+
+                                <Border Grid.Row="0" x:Name="MiniTopBar" Background="#90080D14"
+                                        BorderBrush="#4439C5BB" BorderThickness="0,0,0,1" Padding="10,4">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="Steam   查看   好友   游戏   帮助" FontSize="9.5" Foreground="#9BB0C4"/>
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,0">
+                                            <TextBlock Text="商店" FontSize="12" Foreground="#B4C6D8" Margin="0,0,14,0"/>
+                                            <StackPanel Margin="0,0,14,0">
+                                                <TextBlock x:Name="MiniActiveTabText" Text="库" FontSize="12" FontWeight="Bold" Foreground="#39C5BB"/>
+                                                <Border x:Name="MiniActiveTabLine" Height="2" Background="#39C5BB" Margin="0,1,0,0"/>
+                                            </StackPanel>
+                                            <TextBlock Text="社区" FontSize="12" Foreground="#B4C6D8" Margin="0,0,14,0"/>
+                                            <TextBlock x:Name="MiniProfileTabText" Text="个人资料" FontSize="12" Foreground="#B4C6D8"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="152"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Left GameList -->
+                                    <Grid Grid.Column="0" ClipToBounds="True">
+                                        <Rectangle Stretch="None">
+                                            <Rectangle.Fill>
+                                                <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}"
+                                                             Stretch="None" AlignmentX="Left" AlignmentY="Top"/>
+                                            </Rectangle.Fill>
+                                            <Rectangle.Effect>
+                                                <BlurEffect x:Name="MiniSidebarBlurEffect" Radius="4"/>
+                                            </Rectangle.Effect>
+                                        </Rectangle>
+                                        <Border x:Name="MiniSidebarTint" Background="#57080D14"
+                                                BorderBrush="#4839C5BB" BorderThickness="0,0,1,0" Padding="8">
+                                            <StackPanel>
+                                                <Border Background="#40FFFFFF" CornerRadius="2" Padding="6,3" Margin="0,0,0,6">
+                                                    <TextBlock Text="主页" FontSize="10.5" Foreground="#FFFFFF" FontWeight="SemiBold"/>
+                                                </Border>
+                                                <Border Background="#66080D14" BorderBrush="#4439C5BB" BorderThickness="1"
+                                                        CornerRadius="2" Padding="6,2.5" Margin="0,0,0,7">
+                                                    <TextBlock Text="搜索游戏..." FontSize="9.5" Foreground="#8FA6BA"/>
+                                                </Border>
+                                                <TextBlock x:Name="MiniGameCountLabel" Text="— 最近游戏 (6)" FontSize="9.5" Foreground="#98B2C6" Margin="0,0,0,4"/>
+                                                <StackPanel x:Name="MiniGameListPanel">
+                                                    <Border x:Name="MiniSelectedGame" Background="#3339C5BB" CornerRadius="2" Padding="5,2.5" Margin="0,1">
+                                                        <TextBlock x:Name="MiniGameItem0" Text="▸ 游戏示例 A" FontSize="10" Foreground="#FFFFFF" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    </Border>
+                                                    <TextBlock x:Name="MiniGameItem1" Text="   游戏示例 B" FontSize="10" Foreground="#DCEAF2" Margin="5,2.5" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock x:Name="MiniGameItem2" Text="   游戏示例 C" FontSize="10" Foreground="#DCEAF2" Margin="5,2.5" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock x:Name="MiniGameItem3" Text="   游戏示例 D" FontSize="10" Foreground="#DCEAF2" Margin="5,2.5" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock x:Name="MiniGameItem4" Text="   游戏示例 E" FontSize="10" Foreground="#DCEAF2" Margin="5,2.5" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock x:Name="MiniGameItem5" Text="   游戏示例 F" FontSize="10" Foreground="#DCEAF2" Margin="5,2.5" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- Right MainContent -->
+                                    <Grid Grid.Column="1" ClipToBounds="True">
+                                        <Rectangle Stretch="None">
+                                            <Rectangle.Fill>
+                                                <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}"
+                                                             Stretch="None" AlignmentX="Right" AlignmentY="Top"/>
+                                            </Rectangle.Fill>
+                                            <Rectangle.Effect>
+                                                <BlurEffect x:Name="MiniMainBlurEffect" Radius="10"/>
+                                            </Rectangle.Effect>
+                                        </Rectangle>
+                                        <Border x:Name="MiniMainTint" Background="#61080D14" Padding="11,9">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="5"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <StackPanel x:Name="MiniWhatsNewShelf" Margin="0,0,0,9">
+                                                        <TextBlock Text="最新动态" FontSize="10.5" Foreground="#C4D8E8" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                                        <UniformGrid Columns="2" Rows="1">
+                                                            <Border Height="50" CornerRadius="2" Margin="0,0,6,0" Background="#8816293B" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="6">
+                                                                <TextBlock Text="版本更新公告" FontSize="9.5" Foreground="#EEF7FA" VerticalAlignment="Bottom"/>
+                                                            </Border>
+                                                            <Border Height="50" CornerRadius="2" Background="#88261E3A" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="6">
+                                                                <TextBlock Text="社区活动与特惠" FontSize="9.5" Foreground="#EEF7FA" VerticalAlignment="Bottom"/>
+                                                            </Border>
+                                                        </UniformGrid>
+                                                    </StackPanel>
+
+                                                    <TextBlock Text="最近游玩" FontSize="10.5" Foreground="#C4D8E8" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                                                    <UniformGrid Columns="4" Rows="1">
+                                                        <Border Height="92" CornerRadius="2" Margin="0,0,6,0" BorderBrush="#44FFFFFF" BorderThickness="1" Background="#CC1B4D5C">
+                                                            <TextBlock Text="GAME A" FontSize="9.5" FontWeight="Bold" Foreground="#EAF9FA" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,5"/>
+                                                        </Border>
+                                                        <Border Height="92" CornerRadius="2" Margin="0,0,6,0" BorderBrush="#44FFFFFF" BorderThickness="1" Background="#CC4A2558">
+                                                            <TextBlock Text="GAME B" FontSize="9.5" FontWeight="Bold" Foreground="#EAF9FA" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,5"/>
+                                                        </Border>
+                                                        <Border Height="92" CornerRadius="2" Margin="0,0,6,0" BorderBrush="#44FFFFFF" BorderThickness="1" Background="#CC203E63">
+                                                            <TextBlock Text="GAME C" FontSize="9.5" FontWeight="Bold" Foreground="#EAF9FA" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,5"/>
+                                                        </Border>
+                                                        <Border Height="92" CornerRadius="2" BorderBrush="#44FFFFFF" BorderThickness="1" Background="#CC593A1A">
+                                                            <TextBlock Text="GAME D" FontSize="9.5" FontWeight="Bold" Foreground="#EAF9FA" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,5"/>
+                                                        </Border>
+                                                    </UniformGrid>
+                                                </StackPanel>
+
+                                                <Border Grid.Column="1" Width="4" Height="82" VerticalAlignment="Top"
+                                                        CornerRadius="2" x:Name="MiniScrollbarThumb" Background="#9939C5BB"/>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Grid>
+
+                                <Border Grid.Row="2" x:Name="MiniBottomBar" Background="#99080D14"
+                                        BorderBrush="#3339C5BB" BorderThickness="0,1,0,0" Padding="10,0">
+                                    <Grid>
+                                        <TextBlock Text="+ 添加游戏" FontSize="9.5" Foreground="#9EB5C9" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                        <TextBlock Text="管理下载" FontSize="9.5" Foreground="#9EB5C9" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="好友与聊天" FontSize="9.5" Foreground="#9EB5C9" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- MINI FRIENDS UI -->
+                            <Grid x:Name="MiniFriendsUi" Visibility="Collapsed">
+                                <Border Width="280" Height="296" CornerRadius="2" ClipToBounds="True"
+                                        BorderBrush="#5539C5BB" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Grid>
+                                        <Rectangle Stretch="None">
+                                            <Rectangle.Fill>
+                                                <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
+                                            </Rectangle.Fill>
+                                            <Rectangle.Effect>
+                                                <BlurEffect x:Name="MiniFriendsBlurEffect" Radius="10"/>
+                                            </Rectangle.Effect>
+                                        </Rectangle>
+                                        <Border x:Name="MiniFriendsTint" Background="#66080D14">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="44"/>
+                                                    <RowDefinition Height="*"/>
+                                                </Grid.RowDefinitions>
+                                                <Border Grid.Row="0" Background="#88080D14" Padding="10,7" BorderBrush="#4439C5BB" BorderThickness="0,0,0,1">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Width="24" Height="24" CornerRadius="2" Background="#39C5BB" Margin="0,0,8,0"/>
+                                                        <StackPanel>
+                                                            <TextBlock Text="好友列表与聊天" FontSize="11.5" FontWeight="SemiBold" Foreground="#F0FAFC"/>
+                                                            <TextBlock Text="在线" FontSize="9.5" x:Name="MiniFriendsStatus" Foreground="#39C5BB"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                                <StackPanel Grid.Row="1" Margin="10,9">
+                                                    <TextBlock x:Name="MiniFriendsCountText" Text="在线好友 (3)" FontSize="10" Foreground="#9EB5C9" Margin="0,0,0,6"/>
+                                                    <Border Background="#30FFFFFF" CornerRadius="2" Padding="7,5" Margin="0,0,0,5">
+                                                        <TextBlock x:Name="MiniFriendItem0" Text="● 好友 A — 游戏中" FontSize="10.5" Foreground="#F0FAFC" TextTrimming="CharacterEllipsis"/>
+                                                    </Border>
+                                                    <Border Background="#20FFFFFF" CornerRadius="2" Padding="7,5" Margin="0,0,0,5">
+                                                        <TextBlock x:Name="MiniFriendItem1" Text="● 好友 B — 在线" FontSize="10.5" Foreground="#DCEAF2" TextTrimming="CharacterEllipsis"/>
+                                                    </Border>
+                                                    <Border Background="#20FFFFFF" CornerRadius="2" Padding="7,5">
+                                                        <TextBlock x:Name="MiniFriendItem2" Text="● 好友 C — 离开" FontSize="10.5" Foreground="#A5BACD" TextTrimming="CharacterEllipsis"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- MINI CHAT WINDOW -->
+                            <Grid x:Name="MiniChatUi" Visibility="Collapsed">
+                                <Border Width="420" Height="296" CornerRadius="2" ClipToBounds="True"
+                                        BorderBrush="#5539C5BB" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Grid>
+                                        <Rectangle Stretch="None">
+                                            <Rectangle.Fill>
+                                                <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
+                                            </Rectangle.Fill>
+                                            <Rectangle.Effect>
+                                                <BlurEffect x:Name="MiniChatBlurEffect" Radius="10"/>
+                                            </Rectangle.Effect>
+                                        </Rectangle>
+                                        <Border x:Name="MiniChatTint" Background="#66080D14">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="36"/>
+                                                    <RowDefinition Height="*"/>
+                                                    <RowDefinition Height="40"/>
+                                                </Grid.RowDefinitions>
+                                                <Border Grid.Row="0" Background="#88080D14" Padding="10,0" BorderBrush="#4439C5BB" BorderThickness="0,0,0,1">
+                                                    <TextBlock Text="聊天 — 好友 A" FontSize="11.5" FontWeight="SemiBold" Foreground="#EFF7FA" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Grid.Row="1" Margin="12,10">
+                                                    <Border Background="#2CFFFFFF" CornerRadius="2" Padding="8,5" HorizontalAlignment="Left" Margin="0,0,0,8">
+                                                        <TextBlock Text="晚上一起开黑吗？" FontSize="10.5" Foreground="#F0FAFC"/>
+                                                    </Border>
+                                                    <Border x:Name="MiniChatBubbleSelf" Background="#4439C5BB" CornerRadius="2" Padding="8,5" HorizontalAlignment="Right" Margin="0,0,0,8">
+                                                        <TextBlock Text="好，刚换完 Steam 背景，马上上线！" FontSize="10.5" Foreground="#FFFFFF"/>
+                                                    </Border>
+                                                </StackPanel>
+                                                <Border Grid.Row="2" Background="#77080D14" Margin="8,5" CornerRadius="2" BorderBrush="#4439C5BB" BorderThickness="1" Padding="8,0">
+                                                    <TextBlock Text="输入消息..." FontSize="10.5" Foreground="#94A6B8" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- MINI LOGIN WINDOW -->
+                            <Grid x:Name="MiniLoginUi" Visibility="Collapsed">
+                                <Border Width="320" Height="230" CornerRadius="2" ClipToBounds="True"
+                                        BorderBrush="#5539C5BB" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Grid>
+                                        <Rectangle Stretch="None">
+                                            <Rectangle.Fill>
+                                                <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
+                                            </Rectangle.Fill>
+                                            <Rectangle.Effect>
+                                                <BlurEffect x:Name="MiniLoginBlurEffect" Radius="10"/>
+                                            </Rectangle.Effect>
+                                        </Rectangle>
+                                        <Border x:Name="MiniLoginTint" Background="#66080D14" Padding="22,18">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="登录 Steam" FontSize="14" FontWeight="SemiBold" Foreground="#F0FAFC" Margin="0,0,0,14"/>
+                                                <Border Background="#77080D14" BorderBrush="#4439C5BB" BorderThickness="1" CornerRadius="2" Padding="8,6" Margin="0,0,0,8">
+                                                    <TextBlock Text="账户名称" FontSize="10.5" Foreground="#96AABF"/>
+                                                </Border>
+                                                <Border Background="#77080D14" BorderBrush="#4439C5BB" BorderThickness="1" CornerRadius="2" Padding="8,6" Margin="0,0,0,14">
+                                                    <TextBlock Text="••••••••••" FontSize="10.5" Foreground="#96AABF"/>
+                                                </Border>
+                                                <Border x:Name="MiniLoginBtn" Background="#CC39C5BB" CornerRadius="2" Padding="0,7">
+                                                    <TextBlock Text="登录" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- MINI SETTINGS DIALOG -->
+                            <Grid x:Name="MiniSettingsUi" Visibility="Collapsed">
+                                <Border Width="440" Height="280" CornerRadius="2" ClipToBounds="True"
+                                        BorderBrush="#5539C5BB" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Grid>
+                                        <Rectangle Stretch="None">
+                                            <Rectangle.Fill>
+                                                <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
+                                            </Rectangle.Fill>
+                                            <Rectangle.Effect>
+                                                <BlurEffect x:Name="MiniSettingsBlurEffect" Radius="10"/>
+                                            </Rectangle.Effect>
+                                        </Rectangle>
+                                        <Border x:Name="MiniSettingsTint" Background="#66080D14">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" Background="#55080D14" BorderBrush="#3339C5BB" BorderThickness="0,0,1,0" Padding="10,12">
+                                                    <StackPanel>
+                                                        <TextBlock Text="Steam 设置" FontSize="11.5" FontWeight="SemiBold" Foreground="#F0FAFC" Margin="0,0,0,10"/>
+                                                        <TextBlock Text="账户" FontSize="10.5" Foreground="#A5BACD" Margin="0,4"/>
+                                                        <TextBlock x:Name="MiniSettingsActive" Text="界面" FontSize="10.5" FontWeight="SemiBold" Foreground="#39C5BB" Margin="0,4"/>
+                                                        <TextBlock Text="游戏库" FontSize="10.5" Foreground="#A5BACD" Margin="0,4"/>
+                                                        <TextBlock Text="下载" FontSize="10.5" Foreground="#A5BACD" Margin="0,4"/>
+                                                        <TextBlock Text="存储空间" FontSize="10.5" Foreground="#A5BACD" Margin="0,4"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="14,14">
+                                                    <TextBlock Text="界面" FontSize="12.5" FontWeight="SemiBold" Foreground="#F0FAFC" Margin="0,0,0,10"/>
+                                                    <Border Background="#26FFFFFF" CornerRadius="2" Padding="8,7" Margin="0,0,0,8">
+                                                        <TextBlock Text="客户端语言：简体中文" FontSize="10.5" Foreground="#DCEAF2"/>
+                                                    </Border>
+                                                    <Border Background="#26FFFFFF" CornerRadius="2" Padding="8,7" Margin="0,0,0,8">
+                                                        <TextBlock Text="启用 GPU 硬件加速渲染" FontSize="10.5" Foreground="#DCEAF2"/>
+                                                    </Border>
+                                                    <Border Background="#26FFFFFF" CornerRadius="2" Padding="8,7">
+                                                        <TextBlock Text="启动位置：游戏库" FontSize="10.5" Foreground="#DCEAF2"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- MINI IN-GAME OVERLAY -->
+                            <Grid x:Name="MiniOverlayUi" Visibility="Collapsed">
+                                <Border x:Name="MiniOverlayTint" Background="#55080D14" Padding="14">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0">
+                                            <TextBlock Text="Steam 游戏内覆盖层 (Shift+Tab)" FontSize="12" FontWeight="SemiBold" Foreground="#F0FAFC"/>
+                                            <TextBlock Text="12:30" FontSize="12" Foreground="#B4C6D8" HorizontalAlignment="Right"/>
+                                        </Grid>
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                            <Border Width="165" Height="150" CornerRadius="2" Background="#77080D14" BorderBrush="#4439C5BB" BorderThickness="1" Margin="0,0,12,0" Padding="10">
+                                                <StackPanel>
+                                                    <TextBlock Text="成就进度" FontSize="11" FontWeight="SemiBold" Foreground="#F0FAFC" Margin="0,0,0,8"/>
+                                                    <TextBlock Text="已解锁 24 / 40" FontSize="10" Foreground="#A5BACD" Margin="0,0,0,8"/>
+                                                    <Border Height="6" Background="#33FFFFFF" CornerRadius="2">
+                                                        <Border x:Name="MiniOverlayProg" Width="90" HorizontalAlignment="Left" Background="#39C5BB" CornerRadius="2"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Width="190" Height="150" CornerRadius="2" Background="#77080D14" BorderBrush="#4439C5BB" BorderThickness="1" Padding="10">
+                                                <StackPanel>
+                                                    <TextBlock Text="好友与指南" FontSize="11" FontWeight="SemiBold" Foreground="#F0FAFC" Margin="0,0,0,8"/>
+                                                    <TextBlock Text="● 3 位好友在线" FontSize="10" Foreground="#DCEAF2" Margin="0,3"/>
+                                                    <TextBlock Text="● 快速笔记与截图" FontSize="10" Foreground="#DCEAF2" Margin="0,3"/>
+                                                    <TextBlock Text="● 内置网页浏览器" FontSize="10" Foreground="#DCEAF2" Margin="0,3"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                        <Border Grid.Row="2" Background="#88080D14" CornerRadius="2" Padding="14,6" HorizontalAlignment="Center" BorderBrush="#4439C5BB" BorderThickness="1">
+                                            <TextBlock Text="游戏概览   |   成就   |   笔记   |   指南   |   好友   |   浏览器" FontSize="10" Foreground="#DCEAF2"/>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- REAL CAPTURED TRANSPARENT STEAM UI LAYER -->
+                            <Grid x:Name="LiveRealUiLayer" Visibility="Collapsed" ClipToBounds="True">
+                                <Rectangle Stretch="None">
+                                    <Rectangle.Fill>
+                                        <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
+                                    </Rectangle.Fill>
+                                    <Rectangle.Effect>
+                                        <BlurEffect x:Name="LiveRealBlurEffect" Radius="6"/>
+                                    </Rectangle.Effect>
+                                </Rectangle>
+                                <Rectangle x:Name="LiveRealTint" Fill="#080D14" Opacity="0.22"/>
+                                <Image x:Name="LiveRealUiImage" Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Grid>
+
+                            <Border x:Name="DisabledOverlay" Background="#AA101318" Visibility="Collapsed">
+                                <TextBlock Text="美化已暂停（将还原原版 Steam）" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="#D4DAE3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Wallpaper Action Row -->
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0" x:Name="BtnChooseBg" Content="选择壁纸 / 动态视频..."
+                                Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0" Click="BtnChooseBg_Click"/>
+                        <Button Grid.Column="1" Content="打开壁纸目录" Style="{StaticResource FlatBtn}"
+                                Margin="0,0,6,0" Click="BtnOpenBgDir_Click"/>
+                        <Button Grid.Column="2" x:Name="BtnClearBg" Content="恢复默认图" Style="{StaticResource FlatBtn}"
+                                Margin="0,0,6,0" Click="BtnClearBg_Click"/>
+                        <ComboBox Grid.Column="3" x:Name="CmbBgPosition" Width="96"
+                                  SelectionChanged="CmbBgPosition_SelectionChanged">
+                            <ComboBoxItem Content="居中对齐" Tag="center center"/>
+                            <ComboBoxItem Content="靠左对齐" Tag="left center"/>
+                            <ComboBoxItem Content="靠右对齐" Tag="right center"/>
+                            <ComboBoxItem Content="靠顶对齐" Tag="center top"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <StackPanel Grid.Row="3" Margin="1,7,0,0">
+                        <TextBlock x:Name="TxtBgInfo" Text="当前壁纸：default_backdrop.svg"
+                                   FontSize="11.5" Foreground="#9EA6B3" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="TxtLiveHint" Text=""
+                                   FontSize="11" Foreground="#7A8699" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT: SETTINGS -->
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+
+                    <!-- Section 1: Theme Color (Dropdown + Custom Picker) -->
+                    <Border Background="#20232A" BorderBrush="#323743" BorderThickness="1"
+                            CornerRadius="3" Padding="11,9" Margin="0,0,0,8">
+                        <StackPanel>
+                            <TextBlock Text="配色方案" FontSize="12.5" FontWeight="SemiBold" Foreground="#ECEFF4" Margin="0,0,0,7"/>
+
+                            <Grid Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="68"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="预设配色" VerticalAlignment="Center" Foreground="#9EA6B3" FontSize="12"/>
+                                <ComboBox Grid.Column="1" x:Name="CmbPreset" SelectionChanged="CmbPreset_SelectionChanged">
+                                    <ComboBoxItem Content="青碧" Tag="cyber-teal"/>
+                                    <ComboBoxItem Content="霓虹蓝" Tag="cyber-blue"/>
+                                    <ComboBoxItem Content="樱花粉" Tag="sakura-pink"/>
+                                    <ComboBoxItem Content="赛博紫" Tag="midnight-violet"/>
+                                    <ComboBoxItem Content="流金" Tag="amber-gold"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="68"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="强调色" VerticalAlignment="Center" Foreground="#9EA6B3" FontSize="12"/>
+                                <TextBox Grid.Column="1" x:Name="TxtAccentHex" Text="#39c5bb" TextChanged="TxtAccentHex_TextChanged"/>
+                                <Border Grid.Column="2" x:Name="AccentSwatch" Width="26" Height="26" CornerRadius="2"
+                                        Background="#39C5BB" BorderBrush="#4D5566" BorderThickness="1" Margin="6,0"/>
+                                <Button Grid.Column="3" Content="取色" Style="{StaticResource FlatBtn}" Padding="10,4" Click="BtnPickColor_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 2: Blur & Darkness -->
+                    <Border Background="#20232A" BorderBrush="#323743" BorderThickness="1"
+                            CornerRadius="3" Padding="11,9" Margin="0,0,0,8">
+                        <StackPanel>
+                            <TextBlock Text="分区模糊与通透度" FontSize="12.5" FontWeight="SemiBold" Foreground="#ECEFF4" Margin="0,0,0,6"/>
+
+                            <Grid Margin="0,0,0,1">
+                                <TextBlock Text="全局壁纸暗度" FontSize="11.5" Foreground="#B2BAC6"/>
+                                <TextBlock x:Name="LblGlobalDark" Text="14%" FontSize="11.5" Foreground="#D4DAE3" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Slider x:Name="SldGlobalDark" Minimum="0" Maximum="85" Value="14" IsSnapToTickEnabled="True" TickFrequency="1"
+                                    Margin="0,0,0,5" ValueChanged="OnSliderChanged"/>
+
+                            <Grid Margin="0,0,0,1">
+                                <TextBlock Text="左侧游戏列表模糊度" FontSize="11.5" Foreground="#B2BAC6"/>
+                                <TextBlock x:Name="LblGameListBlur" Text="4 px" FontSize="11.5" Foreground="#D4DAE3" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Slider x:Name="SldGameListBlur" Minimum="0" Maximum="30" Value="4" IsSnapToTickEnabled="True" TickFrequency="1"
+                                    Margin="0,0,0,5" ValueChanged="OnSliderChanged"/>
+
+                            <Grid Margin="0,0,0,1">
+                                <TextBlock Text="左侧列表遮罩透明度" FontSize="11.5" Foreground="#B2BAC6"/>
+                                <TextBlock x:Name="LblSidebarAlpha" Text="34%" FontSize="11.5" Foreground="#D4DAE3" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Slider x:Name="SldSidebarAlpha" Minimum="0" Maximum="90" Value="34" IsSnapToTickEnabled="True" TickFrequency="1"
+                                    Margin="0,0,0,5" ValueChanged="OnSliderChanged"/>
+
+                            <Grid Margin="0,0,0,1">
+                                <TextBlock Text="右侧主内容模糊度" FontSize="11.5" Foreground="#B2BAC6"/>
+                                <TextBlock x:Name="LblMainBlur" Text="10 px" FontSize="11.5" Foreground="#D4DAE3" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Slider x:Name="SldMainBlur" Minimum="0" Maximum="30" Value="10" IsSnapToTickEnabled="True" TickFrequency="1"
+                                    Margin="0,0,0,5" ValueChanged="OnSliderChanged"/>
+
+                            <Grid Margin="0,0,0,1">
+                                <TextBlock Text="右侧主内容暗度" FontSize="11.5" Foreground="#B2BAC6"/>
+                                <TextBlock x:Name="LblMainDark" Text="38%" FontSize="11.5" Foreground="#D4DAE3" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Slider x:Name="SldMainDark" Minimum="0" Maximum="90" Value="38" IsSnapToTickEnabled="True" TickFrequency="1"
+                                    ValueChanged="OnSliderChanged"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 3: Font & Options -->
+                    <Border Background="#20232A" BorderBrush="#323743" BorderThickness="1"
+                            CornerRadius="3" Padding="11,9">
+                        <StackPanel>
+                            <TextBlock Text="字体与选项" FontSize="12.5" FontWeight="SemiBold" Foreground="#ECEFF4" Margin="0,0,0,6"/>
+                            <TextBox x:Name="TxtFontFamily" Text="Microsoft YaHei UI, Segoe UI, sans-serif" Margin="0,0,0,8"/>
+
+                            <UniformGrid Columns="2">
+                                <CheckBox x:Name="ChkThemeFriends" Content="美化好友与聊天" IsChecked="True" Margin="0,0,0,5"
+                                          Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                                <CheckBox x:Name="ChkTransparentSidebar" Content="透明左侧列表" IsChecked="True" Margin="0,0,0,5"
+                                          Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                                <CheckBox x:Name="ChkHideWhatsNew" Content="隐藏最新动态" IsChecked="False"
+                                          Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                                <CheckBox x:Name="ChkThemeStore" Content="美化商店/社区" IsChecked="False"
+                                          Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ==================== BOTTOM BAR ==================== -->
+        <Border Grid.Row="2" Background="#20232A" BorderBrush="#323743" BorderThickness="1"
+                CornerRadius="3" Padding="12,8" Margin="0,12,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="TxtStatus" Text="修改后点击「应用到 Steam」约 1 秒内热生效，无需重启。"
+                           FontSize="12" Foreground="#939BA8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="恢复默认" Style="{StaticResource FlatBtn}" Margin="0,0,8,0" Click="BtnReset_Click"/>
+                    <Button x:Name="BtnApply" Content="应用到 Steam" Style="{StaticResource PrimaryBtn}"
+                            Padding="18,6" Click="BtnApply_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

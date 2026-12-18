@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b2435"/>
+      <stop offset="45%" stop-color="#113c4f"/>
+      <stop offset="100%" stop-color="#0c1d30"/>
+    </linearGradient>
+    <radialGradient id="glowTeal" cx="72%" cy="28%" r="55%">
+      <stop offset="0%" stop-color="#39c5bb" stop-opacity="0.62"/>
+      <stop offset="50%" stop-color="#19a5a3" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0b2435" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCyan" cx="18%" cy="76%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/>
+      <stop offset="55%" stop-color="#0284c7" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0b2435" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowPink" cx="85%" cy="80%" r="36%">
+      <stop offset="0%" stop-color="#f43f8e" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#0b2435" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="cyberGrid" width="60" height="60" patternUnits="userSpaceOnUse">
+      <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#5de2d8" stroke-opacity="0.10" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="ribbon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5de2d8" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#f43f8e" stop-opacity="0.40"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#bgGrad)"/>
+  <rect width="1920" height="1080" fill="url(#cyberGrid)"/>
+  <rect width="1920" height="1080" fill="url(#glowTeal)"/>
+  <rect width="1920" height="1080" fill="url(#glowCyan)"/>
+  <rect width="1920" height="1080" fill="url(#glowPink)"/>
+
+  <!-- Flowing luminous cyber waves -->
+  <path d="M -50 760 C 380 540, 740 940, 1240 620 C 1540 430, 1740 500, 1980 340" fill="none" stroke="url(#ribbon)" stroke-width="5"/>
+  <path d="M -50 820 C 420 600, 780 990, 1290 670 C 1590 480, 1760 560, 1980 410" fill="none" stroke="url(#ribbon)" stroke-width="2" opacity="0.65"/>
+
+  <!-- Geometric cyber rings -->
+  <g fill="none" stroke="#5de2d8" opacity="0.34">
+    <circle cx="1460" cy="300" r="210" stroke-width="2.5" stroke-dasharray="18 10"/>
+    <circle cx="1460" cy="300" r="154" stroke-width="1.5"/>
+    <circle cx="1460" cy="300" r="270" stroke-width="1" stroke-dasharray="6 16"/>
+  </g>
+
+  <!-- Equalizer motif -->
+  <g fill="#5de2d8" opacity="0.36">
+    <rect x="1480" y="940" width="14" height="80" rx="5"/>
+    <rect x="1504" y="895" width="14" height="125" rx="5"/>
+    <rect x="1528" y="850" width="14" height="170" rx="5"/>
+    <rect x="1552" y="910" width="14" height="110" rx="5"/>
+    <rect x="1576" y="820" width="14" height="200" rx="5"/>
+    <rect x="1600" y="875" width="14" height="145" rx="5"/>
+    <rect x="1624" y="790" width="14" height="230" rx="5"/>
+    <rect x="1648" y="845" width="14" height="175" rx="5"/>
+    <rect x="1672" y="890" width="14" height="130" rx="5"/>
+    <rect x="1696" y="810" width="14" height="210" rx="5"/>
+    <rect x="1720" y="870" width="14" height="150" rx="5"/>
+    <rect x="1744" y="925" width="14" height="95" rx="5"/>
+    <rect x="1768" y="895" width="14" height="125" rx="5"/>
+    <rect x="1792" y="945" width="14" height="75" rx="5"/>
+  </g>
+</svg>

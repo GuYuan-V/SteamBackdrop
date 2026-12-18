@@ -1,0 +1,239 @@
+/* ============================================================
+ * SteamBackdrop Standalone Theme
+ * Supports independent GameList Blur, MainContent Blur & Darkness
+ * ============================================================ */
+
+html.smh-enabled {
+  --main-text-color: #eef8fa;
+  --main-light-blue-background: var(--smh-accent);
+  --gpColor-Blue: var(--smh-accent);
+  --gpColor-BlueHi: var(--smh-accent-hover);
+  --gpSystemAccent: var(--smh-accent);
+  --gpBackground-DarkSoft: rgba(10, 16, 24, var(--smh-maincontent-alpha));
+  --gpBackground-DarkMedium: rgba(8, 13, 20, var(--smh-maincontent-alpha));
+  --gpBackground-DarkHard: rgba(6, 10, 16, var(--smh-header-alpha));
+  color-scheme: dark;
+}
+
+/* Base typography */
+html.smh-enabled,
+html.smh-enabled body,
+html.smh-enabled button,
+html.smh-enabled input,
+html.smh-enabled select,
+html.smh-enabled textarea {
+  font-family: var(--smh-font-family) !important;
+}
+
+/* Transparent root so full-bleed wallpaper shines across all Steam UI windows */
+html.smh-enabled.smh-main,
+html.smh-enabled.smh-main body,
+html.smh-enabled.smh-friends,
+html.smh-enabled.smh-friends body,
+html.smh-enabled.smh-chat,
+html.smh-enabled.smh-chat body,
+html.smh-enabled.smh-login,
+html.smh-enabled.smh-login body,
+html.smh-enabled.smh-settings,
+html.smh-enabled.smh-settings body,
+html.smh-enabled.smh-overlay,
+html.smh-enabled.smh-overlay body {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Full-bleed fixed wallpaper layer */
+#smh-bg-layer {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 0 !important;
+  pointer-events: none !important;
+  background-size: cover !important;
+  background-position: var(--smh-bg-position, center center) !important;
+  background-repeat: no-repeat !important;
+  background-color: #0b131c !important;
+  transition: background-image 0.3s ease, background-position 0.25s ease;
+}
+
+html.smh-enabled.smh-main #smh-bg-layer     { background-image: var(--smh-bg-main) !important; }
+html.smh-enabled.smh-friends #smh-bg-layer  { background-image: var(--smh-bg-friends) !important; }
+html.smh-enabled.smh-chat #smh-bg-layer     { background-image: var(--smh-bg-chat) !important; }
+html.smh-enabled.smh-login #smh-bg-layer    { background-image: var(--smh-bg-login) !important; }
+html.smh-enabled.smh-settings #smh-bg-layer { background-image: var(--smh-bg-settings) !important; }
+html.smh-enabled.smh-overlay #smh-bg-layer  { background-image: var(--smh-bg-overlay) !important; }
+
+#smh-bg-video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  object-position: var(--smh-bg-position, center center) !important;
+  pointer-events: none !important;
+  z-index: 0 !important;
+}
+
+/* Subtle global scrim so wallpaper stays bright & vibrant */
+#smh-bg-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgba(5, 9, 14, var(--smh-global-alpha));
+  pointer-events: none;
+}
+
+/* Keep Steam React root above the wallpaper */
+html.smh-enabled body > *:not(#smh-bg-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+/* ============================================================
+ * Independent Zone Blur & Darkness Surfaces
+ * ============================================================ */
+html.smh-enabled [data-smh-surface="clear"] {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Left GameList sidebar: independent GameList blur & opacity */
+html.smh-enabled.smh-transparent-sidebar [data-smh-surface="sidebar"] {
+  background-color: rgba(8, 13, 20, var(--smh-sidebar-alpha)) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--smh-gamelist-blur)) saturate(118%) !important;
+  border-right: 1px solid rgba(var(--smh-accent-rgb), 0.28) !important;
+}
+
+/* Right MainContent area (Library Home / Game Details): independent MainContent blur & darkness */
+html.smh-enabled [data-smh-surface="maincontent"] {
+  background-color: rgba(8, 13, 20, var(--smh-maincontent-alpha)) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--smh-maincontent-blur)) saturate(120%) !important;
+}
+
+/* Secondary panels / bars */
+html.smh-enabled [data-smh-surface="glass"] {
+  background-color: rgba(8, 13, 20, var(--smh-header-alpha)) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--smh-gamelist-blur)) saturate(118%);
+  border-color: rgba(var(--smh-accent-rgb), 0.20) !important;
+}
+
+/* ============================================================
+ * Steam semantic classes (TitleBar, DesktopUI, Friends, Menus)
+ * ============================================================ */
+html.smh-enabled .DesktopUI,
+html.smh-enabled .DesktopUI > div {
+  background-color: transparent !important;
+}
+
+/* Never blur Steam's transparent drag-area overlay (it sits ON TOP of profile name/avatar!) */
+html.smh-enabled .title-area,
+html.smh-enabled .TitleBar.title-area,
+html.smh-enabled .chatTitleBar {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+html.smh-enabled .TitleBar:not(.title-area):not(.chatTitleBar),
+html.smh-enabled .friendListHeaderContainer {
+  background: rgba(8, 13, 20, var(--smh-header-alpha)) !important;
+  backdrop-filter: blur(var(--smh-gamelist-blur));
+  border-bottom: 1px solid rgba(var(--smh-accent-rgb), 0.26) !important;
+}
+
+html.smh-enabled .FriendsListContent,
+html.smh-enabled .FriendsListChatSection,
+html.smh-enabled .FriendsListTabPanelContainer {
+  background: rgba(8, 13, 20, var(--smh-maincontent-alpha)) !important;
+  backdrop-filter: blur(var(--smh-maincontent-blur));
+}
+
+html.smh-enabled .ContextMenuPopupBody {
+  background: rgba(10, 16, 24, 0.88) !important;
+  backdrop-filter: blur(14px) !important;
+  border: 1px solid rgba(var(--smh-accent-rgb), 0.42) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 14px rgba(var(--smh-accent-rgb), 0.16) !important;
+  border-radius: 6px !important;
+}
+
+/* ============================================================
+ * Accent Highlights, Inputs, Selection, Scrollbar
+ * ============================================================ */
+html.smh-enabled [data-smh-accent-text="1"] {
+  color: var(--smh-accent) !important;
+  text-shadow: 0 0 12px rgba(var(--smh-accent-rgb), 0.45);
+}
+
+html.smh-enabled [data-smh-accent-text="1"]::after {
+  background-color: var(--smh-accent) !important;
+  box-shadow: 0 0 8px rgba(var(--smh-accent-rgb), 0.7);
+}
+
+html.smh-enabled [data-smh-accent-bg="1"] {
+  background-color: var(--smh-accent) !important;
+}
+
+html.smh-enabled ::selection {
+  background: rgba(var(--smh-accent-rgb), 0.48) !important;
+  color: #ffffff !important;
+}
+
+html.smh-enabled a:hover {
+  color: var(--smh-accent-hover) !important;
+}
+
+html.smh-enabled input[type="text"],
+html.smh-enabled input[type="search"],
+html.smh-enabled textarea {
+  background-color: rgba(8, 13, 20, 0.52) !important;
+  border: 1px solid rgba(var(--smh-accent-rgb), 0.28) !important;
+  border-radius: 5px !important;
+  color: #f4fbfd !important;
+}
+
+html.smh-enabled input[type="text"]:focus,
+html.smh-enabled input[type="search"]:focus,
+html.smh-enabled textarea:focus {
+  border-color: var(--smh-accent) !important;
+  box-shadow: 0 0 0 2px rgba(var(--smh-accent-rgb), 0.28) !important;
+  outline: none !important;
+}
+
+/* Custom sleek accent scrollbars */
+html.smh-enabled ::-webkit-scrollbar {
+  width: 7px !important;
+  height: 7px !important;
+}
+
+html.smh-enabled ::-webkit-scrollbar-track {
+  background: rgba(8, 12, 18, 0.20) !important;
+}
+
+html.smh-enabled ::-webkit-scrollbar-thumb {
+  background: rgba(var(--smh-accent-rgb), 0.52) !important;
+  border-radius: 4px !important;
+}
+
+html.smh-enabled ::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--smh-accent-rgb), 0.85) !important;
+}
+
+html.smh-enabled.smh-hide-whatsnew [data-smh-whatsnew="1"] {
+  display: none !important;
+}
+
+/* Optional Store & Community subtle accent styling */
+html.smh-enabled.smh-store body {
+  background: #0c141d !important;
+}
+
+html.smh-enabled.smh-store .store_nav,
+html.smh-enabled.smh-store #global_header {
+  background: rgba(10, 16, 24, 0.94) !important;
+  border-bottom: 1px solid rgba(var(--smh-accent-rgb), 0.32) !important;
+}

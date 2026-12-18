@@ -1,0 +1,624 @@
+#include "theme_engine.h"
+#include "cdp_client.h"
+#include "iat_hook.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <unordered_map>
+
+namespace steam_mh {
+
+namespace {
+
+bool ExtractJsonStringVal(const std::string& json, const std::string& key, std::string& out) {
+    std::string pat = "\"" + key + "\"";
+    size_t pos = json.find(pat);
+    if (pos == std::string::npos) return false;
+    pos = json.find(':', pos + pat.size());
+    if (pos == std::string::npos) return false;
+    ++pos;
+    while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) ++pos;
+    if (pos >= json.size() || json[pos] != '"') return false;
+    ++pos;
+    out.clear();
+    while (pos < json.size()) {
+        char c = json[pos++];
+        if (c == '"') return true;
+        if (c == '\\' && pos < json.size()) {
+            char e = json[pos++];
+            switch (e) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                case 'u': {
+                    if (pos + 4 <= json.size()) {
+                        unsigned int code = 0;
+                        if (sscanf(json.c_str() + pos, "%4x", &code) == 1) {
+                            pos += 4;
+                            if (code < 0x80) {
+                                out.push_back(static_cast<char>(code));
+                            } else if (code < 0x800) {
+                                out.push_back(static_cast<char>(0xC0 | (code >> 6)));
+                                out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+                            } else {
+                                out.push_back(static_cast<char>(0xE0 | (code >> 12)));
+                                out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+                                out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+                            }
+                        }
+                    }
+                    break;
+                }
+                default: out.push_back(e); break;
+            }
+        } else {
+            out.push_back(c);
+        }
+    }
+    return false;
+}
+
+bool ExtractJsonBoolVal(const std::string& json, const std::string& key, bool& out) {
+    std::string pat = "\"" + key + "\"";
+    size_t pos = json.find(pat);
+    if (pos == std::string::npos) return false;
+    pos = json.find(':', pos + pat.size());
+    if (pos == std::string::npos) return false;
+    ++pos;
+    while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) ++pos;
+    if (json.compare(pos, 4, "true") == 0) { out = true; return true; }
+    if (json.compare(pos, 5, "false") == 0) { out = false; return true; }
+    return false;
+}
+
+bool ExtractJsonIntVal(const std::string& json, const std::string& key, int& out) {
+    std::string pat = "\"" + key + "\"";
+    size_t pos = json.find(pat);
+    if (pos == std::string::npos) return false;
+    pos = json.find(':', pos + pat.size());
+    if (pos == std::string::npos) return false;
+    ++pos;
+    while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) ++pos;
+    if (pos >= json.size()) return false;
+    char* endPtr = nullptr;
+    long v = strtol(json.c_str() + pos, &endPtr, 10);
+    if (endPtr == json.c_str() + pos) return false;
+    out = static_cast<int>(v);
+    return true;
+}
+
+bool DirExistsW(const std::wstring& path) {
+    DWORD attr = GetFileAttributesW(path.c_str());
+    return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) != 0);
+}
+
+struct ActivePackInfo {
+    std::string packName;
+    std::wstring packDir;
+    bool globalEnabled = true;
+};
+
+ActivePackInfo ResolveActivePack() {
+    ActivePackInfo info;
+    info.packDir = g_state.themeDir;
+
+    std::string activeJson;
+    if (ReadFileUtf8(g_state.themeDir + L"\\active.json", activeJson)) {
+        ExtractJsonBoolVal(activeJson, "enabled", info.globalEnabled);
+        std::string name;
+        if (ExtractJsonStringVal(activeJson, "activePack", name) && !name.empty()) {
+            std::wstring candidate = g_state.themeDir + L"\\packs\\" + Utf8ToWide(name);
+            if (DirExistsW(candidate)) {
+                info.packName = name;
+                info.packDir = candidate;
+            }
+        }
+    }
+    return info;
+}
+
+ThemeConfig LoadThemeConfig(const ActivePackInfo& pack) {
+    ThemeConfig cfg;
+    std::wstring cfgPath = pack.packDir + L"\\config.json";
+    if (!FileExistsW(cfgPath)) {
+        cfgPath = g_state.themeDir + L"\\config.json";
+    }
+
+    std::string json;
+    if (!ReadFileUtf8(cfgPath, json)) {
+        cfg.enabled = pack.globalEnabled;
+        return cfg;
+    }
+
+    ExtractJsonBoolVal(json, "enabled", cfg.enabled);
+    if (!pack.globalEnabled) cfg.enabled = false;
+
+    ExtractJsonStringVal(json, "preset", cfg.preset);
+    ExtractJsonStringVal(json, "mainBackground", cfg.mainBackground);
+    ExtractJsonStringVal(json, "friendsBackground", cfg.friendsBackground);
+    ExtractJsonStringVal(json, "chatBackground", cfg.chatBackground);
+    ExtractJsonStringVal(json, "loginBackground", cfg.loginBackground);
+    ExtractJsonStringVal(json, "settingsBackground", cfg.settingsBackground);
+    ExtractJsonStringVal(json, "overlayBackground", cfg.overlayBackground);
+    ExtractJsonStringVal(json, "bgPosition", cfg.bgPosition);
+    ExtractJsonStringVal(json, "accentColor", cfg.accentColor);
+    ExtractJsonStringVal(json, "accentHover", cfg.accentHover);
+
+    int legacyOverlay = -1, legacyPanel = -1, legacyBlur = -1;
+    if (ExtractJsonIntVal(json, "overlayOpacity", legacyOverlay)) {
+        cfg.globalDarkness = std::clamp(legacyOverlay / 2, 0, 85);
+        cfg.mainContentDarkness = std::clamp(legacyOverlay, 0, 90);
+    }
+    if (ExtractJsonIntVal(json, "panelOpacity", legacyPanel)) {
+        cfg.sidebarOpacity = std::clamp(legacyPanel, 0, 90);
+    }
+    if (ExtractJsonIntVal(json, "blurPx", legacyBlur)) {
+        cfg.mainContentBlurPx = std::clamp(legacyBlur, 0, 30);
+    }
+
+    ExtractJsonIntVal(json, "globalDarkness", cfg.globalDarkness);
+    ExtractJsonIntVal(json, "gameListBlurPx", cfg.gameListBlurPx);
+    ExtractJsonIntVal(json, "sidebarOpacity", cfg.sidebarOpacity);
+    ExtractJsonIntVal(json, "mainContentBlurPx", cfg.mainContentBlurPx);
+    ExtractJsonIntVal(json, "mainContentDarkness", cfg.mainContentDarkness);
+
+    ExtractJsonStringVal(json, "fontFamily", cfg.fontFamily);
+    ExtractJsonIntVal(json, "fontSize", cfg.fontSize);
+    ExtractJsonBoolVal(json, "themeFriends", cfg.themeFriends);
+    ExtractJsonBoolVal(json, "themeStore", cfg.themeStore);
+    ExtractJsonBoolVal(json, "hideWhatsNew", cfg.hideWhatsNew);
+    ExtractJsonBoolVal(json, "transparentSidebar", cfg.transparentSidebar);
+
+    cfg.globalDarkness = std::clamp(cfg.globalDarkness, 0, 85);
+    cfg.gameListBlurPx = std::clamp(cfg.gameListBlurPx, 0, 30);
+    cfg.sidebarOpacity = std::clamp(cfg.sidebarOpacity, 0, 90);
+    cfg.mainContentBlurPx = std::clamp(cfg.mainContentBlurPx, 0, 30);
+    cfg.mainContentDarkness = std::clamp(cfg.mainContentDarkness, 0, 90);
+    cfg.fontSize = std::clamp(cfg.fontSize, 11, 20);
+    if (cfg.bgPosition.empty()) cfg.bgPosition = "center center";
+    return cfg;
+}
+
+std::string HexToRgbTuple(const std::string& hex) {
+    std::string h = hex;
+    if (!h.empty() && h[0] == '#') h.erase(0, 1);
+    if (h.size() == 3) {
+        h = {h[0], h[0], h[1], h[1], h[2], h[2]};
+    }
+    if (h.size() != 6) return "57, 197, 187";
+    unsigned int r = 57, g = 197, b = 187;
+    if (sscanf(h.c_str(), "%2x%2x%2x", &r, &g, &b) != 3) {
+        return "57, 197, 187";
+    }
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%u, %u, %u", r, g, b);
+    return buf;
+}
+
+std::wstring ResolveBgPath(const ActivePackInfo& pack, const std::string& bgSetting) {
+    if (bgSetting.empty()) return L"";
+    std::wstring w = Utf8ToWide(bgSetting);
+    if (w.size() >= 2 && (w[1] == L':' || (w[0] == L'\\' && w[1] == L'\\'))) {
+        return FileExistsW(w) ? w : L"";
+    }
+    std::wstring candidates[] = {
+        pack.packDir + L"\\backgrounds\\" + w,
+        pack.packDir + L"\\" + w,
+        g_state.themeDir + L"\\backgrounds\\" + w,
+        g_state.themeDir + L"\\" + w
+    };
+    for (const auto& c : candidates) {
+        if (FileExistsW(c)) return c;
+    }
+    return L"";
+}
+
+std::wstring GetExtensionLower(const std::wstring& path) {
+    size_t dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos) return L".png";
+    return ToLowerW(path.substr(dot));
+}
+
+bool IsVideoExt(const std::wstring& ext) {
+    return ext == L".mp4" || ext == L".webm" || ext == L".mov" || ext == L".m4v" || ext == L".ogv";
+}
+
+struct SyncedSlot {
+    std::string cssUrl = "none";
+    std::string videoUrl;
+};
+
+bool FilesIdenticalMeta(const std::wstring& a, const std::wstring& b) {
+    WIN32_FILE_ATTRIBUTE_DATA fa{}, fb{};
+    if (!GetFileAttributesExW(a.c_str(), GetFileExInfoStandard, &fa)) return false;
+    if (!GetFileAttributesExW(b.c_str(), GetFileExInfoStandard, &fb)) return false;
+    return fa.nFileSizeHigh == fb.nFileSizeHigh &&
+           fa.nFileSizeLow == fb.nFileSizeLow &&
+           fa.ftLastWriteTime.dwHighDateTime == fb.ftLastWriteTime.dwHighDateTime &&
+           fa.ftLastWriteTime.dwLowDateTime == fb.ftLastWriteTime.dwLowDateTime;
+}
+
+SyncedSlot SyncWallpaperToSteamUi(const std::wstring& srcPath, const wchar_t* slotName, uint32_t rev) {
+    SyncedSlot slot;
+    if (srcPath.empty() || !FileExistsW(srcPath)) return slot;
+
+    std::wstring ext = GetExtensionLower(srcPath);
+    std::wstring dir = g_state.steamDir + L"\\steamui\\steam_mh_bg";
+    CreateDirectoryW(dir.c_str(), nullptr);
+
+    std::wstring dstFile = std::wstring(slotName) + ext;
+    std::wstring dstPath = dir + L"\\" + dstFile;
+
+    // Skip copying large unchanged video/image files on slider-only hot reloads
+    if (!FilesIdenticalMeta(srcPath, dstPath)) {
+        if (!CopyFileW(srcPath.c_str(), dstPath.c_str(), FALSE)) {
+            LogInfo("[Theme] Failed to mirror wallpaper %s -> %s (err=%lu)",
+                    WideToUtf8(srcPath).c_str(), WideToUtf8(dstPath).c_str(), GetLastError());
+            return slot;
+        }
+    }
+
+    uint64_t stamp = GetFileModTime64(dstPath);
+    std::string rawUrl = "https://steamloopback.host/steam_mh_bg/" +
+                         WideToUtf8(dstFile) + "?t=" + std::to_string(stamp ? stamp : rev);
+    if (IsVideoExt(ext)) {
+        slot.videoUrl = rawUrl;
+        slot.cssUrl = "none";
+    } else {
+        slot.cssUrl = "url(\"" + rawUrl + "\")";
+    }
+    return slot;
+}
+
+struct SyncedWallpapers {
+    SyncedSlot mainSlot;
+    SyncedSlot friendsSlot;
+    SyncedSlot chatSlot;
+    SyncedSlot loginSlot;
+    SyncedSlot settingsSlot;
+    SyncedSlot overlaySlot;
+};
+
+const SyncedSlot& PickSlotOrFallback(const SyncedSlot& primary, const SyncedSlot& fallback) {
+    return (!primary.videoUrl.empty() || primary.cssUrl != "none") ? primary : fallback;
+}
+
+std::string BuildVariablesCss(const ThemeConfig& cfg, const SyncedWallpapers& wp) {
+    char globalAlpha[16], sidebarAlpha[16], mainAlpha[16], headerAlpha[16];
+    snprintf(globalAlpha, sizeof(globalAlpha), "%.2f", cfg.globalDarkness / 100.0);
+    snprintf(sidebarAlpha, sizeof(sidebarAlpha), "%.2f", cfg.sidebarOpacity / 100.0);
+    snprintf(mainAlpha, sizeof(mainAlpha), "%.2f", cfg.mainContentDarkness / 100.0);
+    snprintf(headerAlpha, sizeof(headerAlpha), "%.2f", std::min(0.88, (cfg.sidebarOpacity + 16) / 100.0));
+
+    std::string accentRgb = HexToRgbTuple(cfg.accentColor);
+    const auto& frSlot = PickSlotOrFallback(wp.friendsSlot, wp.mainSlot);
+    const auto& chSlot = PickSlotOrFallback(wp.chatSlot, frSlot);
+    const auto& lgSlot = PickSlotOrFallback(wp.loginSlot, wp.mainSlot);
+    const auto& stSlot = PickSlotOrFallback(wp.settingsSlot, wp.mainSlot);
+    const auto& ovSlot = PickSlotOrFallback(wp.overlaySlot, wp.mainSlot);
+
+    std::string css;
+    css.reserve(1600);
+    css += ":root {\n";
+    css += "  --smh-bg-main: " + wp.mainSlot.cssUrl + ";\n";
+    css += "  --smh-bg-friends: " + frSlot.cssUrl + ";\n";
+    css += "  --smh-bg-chat: " + chSlot.cssUrl + ";\n";
+    css += "  --smh-bg-login: " + lgSlot.cssUrl + ";\n";
+    css += "  --smh-bg-settings: " + stSlot.cssUrl + ";\n";
+    css += "  --smh-bg-overlay: " + ovSlot.cssUrl + ";\n";
+    css += "  --smh-bg-position: " + cfg.bgPosition + ";\n";
+    css += "  --smh-accent: " + cfg.accentColor + ";\n";
+    css += "  --smh-accent-hover: " + cfg.accentHover + ";\n";
+    css += "  --smh-accent-rgb: " + accentRgb + ";\n";
+    css += "  --smh-global-alpha: " + std::string(globalAlpha) + ";\n";
+    css += "  --smh-sidebar-alpha: " + std::string(sidebarAlpha) + ";\n";
+    css += "  --smh-maincontent-alpha: " + std::string(mainAlpha) + ";\n";
+    css += "  --smh-header-alpha: " + std::string(headerAlpha) + ";\n";
+    css += "  --smh-gamelist-blur: " + std::to_string(cfg.gameListBlurPx) + "px;\n";
+    css += "  --smh-maincontent-blur: " + std::to_string(cfg.mainContentBlurPx) + "px;\n";
+    css += "  --smh-font-family: " + cfg.fontFamily + ";\n";
+    css += "  --smh-font-size: " + std::to_string(cfg.fontSize) + "px;\n";
+    css += "}\n";
+    return css;
+}
+
+enum class TargetKind {
+    Ignore,
+    MainOrUi,
+    Friends,
+    Chat,
+    Login,
+    Settings,
+    Overlay,
+    StoreOrCommunity
+};
+
+TargetKind ClassifyTarget(const CdpTarget& t, const ThemeConfig& cfg) {
+    if (t.type != "page") return TargetKind::Ignore;
+
+    std::string urlLow = ToLowerA(t.url);
+    std::string titleLow = ToLowerA(t.title);
+
+    if (titleLow == "sharedjscontext") return TargetKind::Ignore;
+    if (urlLow.find("devtools://") == 0 || urlLow.find("chrome-extension://") == 0) {
+        return TargetKind::Ignore;
+    }
+
+    if (urlLow.find("https://store.steampowered.com") == 0 ||
+        urlLow.find("https://steamcommunity.com") == 0) {
+        return cfg.themeStore ? TargetKind::StoreOrCommunity : TargetKind::Ignore;
+    }
+
+    bool isInternal = (urlLow.find("https://steamloopback.host") == 0) ||
+                      (urlLow.find("about:blank") == 0);
+    if (!isInternal) return TargetKind::Ignore;
+
+    if (titleLow.find("sp overlay") != std::string::npos ||
+        titleLow.find("overlay") != std::string::npos) {
+        return TargetKind::Overlay;
+    }
+
+    if (titleLow.find("sign in") != std::string::npos ||
+        titleLow.find("login") != std::string::npos ||
+        t.title.find("\xE7\x99\xBB\xE5\xBD\x95") != std::string::npos) {
+        return TargetKind::Login;
+    }
+
+    if (titleLow.find("settings") != std::string::npos ||
+        titleLow.find("properties") != std::string::npos ||
+        t.title.find("\xE8\xAE\xBE\xE7\xBD\xAE") != std::string::npos ||
+        t.title.find("\xE5\xB1\x9E\xE6\x80\xA7") != std::string::npos) {
+        return TargetKind::Settings;
+    }
+
+    bool isFriendsTitle = (titleLow.find("friends list") != std::string::npos) ||
+                          (t.title.find("\xE5\xA5\xBD\xE5\x8F\x8B\xE5\x88\x97\xE8\xA1\xA8") != std::string::npos);
+    if (isFriendsTitle) {
+        return cfg.themeFriends ? TargetKind::Friends : TargetKind::Ignore;
+    }
+
+    bool isChatTitle = (titleLow.find("chat") != std::string::npos) ||
+                       (titleLow.find("friends") != std::string::npos) ||
+                       (t.title.find("\xE8\x81\x8A\xE5\xA4\xA9") != std::string::npos) ||
+                       (t.title.find("\xE5\xA5\xBD\xE5\x8F\x8B") != std::string::npos);
+    if (isChatTitle && titleLow.find("root menu") == std::string::npos) {
+        return cfg.themeFriends ? TargetKind::Chat : TargetKind::Ignore;
+    }
+
+    return TargetKind::MainOrUi;
+}
+
+const char* KindToCssClass(TargetKind kind) {
+    switch (kind) {
+        case TargetKind::Friends:          return "smh-friends";
+        case TargetKind::Chat:             return "smh-chat";
+        case TargetKind::Login:            return "smh-login";
+        case TargetKind::Settings:         return "smh-settings";
+        case TargetKind::Overlay:          return "smh-overlay";
+        case TargetKind::StoreOrCommunity: return "smh-store";
+        default:                           return "smh-main";
+    }
+}
+
+std::string ResolveVideoUrlForKind(TargetKind kind, const SyncedWallpapers& wp) {
+    const auto& frSlot = PickSlotOrFallback(wp.friendsSlot, wp.mainSlot);
+    switch (kind) {
+        case TargetKind::Friends:  return frSlot.videoUrl;
+        case TargetKind::Chat:     return PickSlotOrFallback(wp.chatSlot, frSlot).videoUrl;
+        case TargetKind::Login:    return PickSlotOrFallback(wp.loginSlot, wp.mainSlot).videoUrl;
+        case TargetKind::Settings: return PickSlotOrFallback(wp.settingsSlot, wp.mainSlot).videoUrl;
+        case TargetKind::Overlay:  return PickSlotOrFallback(wp.overlaySlot, wp.mainSlot).videoUrl;
+        case TargetKind::MainOrUi: return wp.mainSlot.videoUrl;
+        default:                   return "";
+    }
+}
+
+std::string BuildInjectionScript(const ThemeConfig& cfg,
+                                 TargetKind kind,
+                                 const SyncedWallpapers& wp,
+                                 const std::string& varsCss,
+                                 const std::string& themeCss,
+                                 const std::string& customCss,
+                                 const std::string& runtimeJs,
+                                 uint32_t rev) {
+    if (!cfg.enabled) {
+        return
+            "(function(){"
+            "['steam-mh-vars','steam-mh-theme','steam-mh-custom'].forEach(function(id){"
+            "  var el=document.getElementById(id); if(el) el.remove();"
+            "});"
+            "if(document.documentElement){"
+            "  document.documentElement.classList.remove('smh-enabled','smh-main','smh-friends','smh-chat','smh-login','smh-settings','smh-overlay','smh-store','smh-hide-whatsnew','smh-transparent-sidebar');"
+            "}"
+            "if(window.__steamMhCleanup){try{window.__steamMhCleanup();}catch(e){}}"
+            "})();";
+    }
+
+    std::string kindClass = KindToCssClass(kind);
+    std::string videoUrl = ResolveVideoUrlForKind(kind, wp);
+
+    std::string js;
+    js.reserve(varsCss.size() + themeCss.size() + customCss.size() + runtimeJs.size() + 1200);
+    js += "(function(){\n";
+    js += "try {\n";
+    js += "  var root = document.documentElement;\n";
+    js += "  if (!root || !document.head) return;\n";
+    js += "  root.classList.remove('smh-main','smh-friends','smh-chat','smh-login','smh-settings','smh-overlay','smh-store');\n";
+    js += "  root.classList.add('smh-enabled', '" + kindClass + "');\n";
+    js += "  root.classList.toggle('smh-hide-whatsnew', " + std::string(cfg.hideWhatsNew ? "true" : "false") + ");\n";
+    js += "  root.classList.toggle('smh-transparent-sidebar', " + std::string(cfg.transparentSidebar ? "true" : "false") + ");\n";
+    js += "  root.setAttribute('data-smh-rev', '" + std::to_string(rev) + "');\n";
+    js += "  function upsertStyle(id, css) {\n";
+    js += "    var el = document.getElementById(id);\n";
+    js += "    if (!el) {\n";
+    js += "      el = document.createElement('style');\n";
+    js += "      el.id = id;\n";
+    js += "      el.type = 'text/css';\n";
+    js += "      document.head.appendChild(el);\n";
+    js += "    }\n";
+    js += "    if (el.textContent !== css) el.textContent = css;\n";
+    js += "  }\n";
+    js += "  upsertStyle('steam-mh-vars', \"" + JsonEscape(varsCss) + "\");\n";
+    js += "  upsertStyle('steam-mh-theme', \"" + JsonEscape(themeCss) + "\");\n";
+    js += "  upsertStyle('steam-mh-custom', \"" + JsonEscape(customCss) + "\");\n";
+    if (!runtimeJs.empty() && kind != TargetKind::StoreOrCommunity) {
+        js += "  window.__steamMhConfig = { rev: " + std::to_string(rev) +
+              ", kind: '" + kindClass + "'" +
+              ", videoUrl: \"" + JsonEscape(videoUrl) + "\"" +
+              ", bgPosition: \"" + JsonEscape(cfg.bgPosition) + "\"" +
+              ", hideWhatsNew: " + std::string(cfg.hideWhatsNew ? "true" : "false") +
+              ", transparentSidebar: " + std::string(cfg.transparentSidebar ? "true" : "false") +
+              " };\n";
+        js += runtimeJs + "\n";
+    }
+    js += "} catch(e) {}\n";
+    js += "})();";
+    return js;
+}
+
+uint64_t HashString64(const std::string& s) {
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : s) {
+        h ^= c;
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+uint64_t ComputeThemeFingerprint(const ActivePackInfo& pack, const ThemeConfig& cfg) {
+    uint64_t fp = HashString64(pack.packName) ^ (pack.globalEnabled ? 0xA5A5A5A5ULL : 0ULL);
+    fp ^= GetFileModTime64(g_state.themeDir + L"\\active.json") * 911382323ULL;
+    fp ^= GetFileModTime64(pack.packDir + L"\\config.json") * 1315423911ULL;
+    fp ^= GetFileModTime64(pack.packDir + L"\\theme.css") * 2654435761ULL;
+    fp ^= GetFileModTime64(pack.packDir + L"\\custom.css") * 2246822519ULL;
+    fp ^= GetFileModTime64(g_state.themeDir + L"\\theme.css") * 19349663ULL;
+    fp ^= GetFileModTime64(g_state.themeDir + L"\\theme_runtime.js") * 3266489917ULL;
+    const std::string* bgs[] = {
+        &cfg.mainBackground, &cfg.friendsBackground, &cfg.chatBackground,
+        &cfg.loginBackground, &cfg.settingsBackground, &cfg.overlayBackground
+    };
+    uint64_t salt = 668265263ULL;
+    for (const auto* b : bgs) {
+        std::wstring p = ResolveBgPath(pack, *b);
+        if (!p.empty()) fp ^= GetFileModTime64(p) * salt;
+        fp ^= HashString64(*b) * (salt + 7);
+        salt += 2654435761ULL;
+    }
+    return fp;
+}
+
+void ReadFirstExisting(const std::wstring& p1, const std::wstring& p2, std::string& out) {
+    if (FileExistsW(p1) && ReadFileUtf8(p1, out)) return;
+    if (FileExistsW(p2) && ReadFileUtf8(p2, out)) return;
+    out.clear();
+}
+
+} // namespace
+
+void RunThemeWorkerLoop() {
+    LogInfo("[Worker] Theme worker started. SteamDir=%s", WideToUtf8(g_state.steamDir).c_str());
+
+    HookLoadedSteamModules();
+
+    uint32_t lastEpoch = 0;
+    uint32_t revision = 0;
+    uint64_t lastFingerprint = 0;
+
+    ThemeConfig cfg;
+    SyncedWallpapers wp;
+    std::string varsCss, themeCss, customCss, runtimeJs;
+
+    std::unordered_map<std::string, uint32_t> injectedTargets;
+    int rehookCountdown = 5;
+
+    while (!g_state.stopRequested.load()) {
+        if (rehookCountdown > 0 && g_state.cdpPort.load() == 0) {
+            HookLoadedSteamModules();
+            --rehookCountdown;
+        }
+
+        uint16_t port = g_state.cdpPort.load();
+        if (port == 0) {
+            Sleep(250);
+            continue;
+        }
+
+        uint32_t epoch = g_state.cefEpoch.load();
+        if (epoch != lastEpoch) {
+            lastEpoch = epoch;
+            injectedTargets.clear();
+            std::string portStr = std::to_string(port);
+            WriteFileBytes(g_state.themeDir + L"\\cdp_port.txt", portStr.data(), portStr.size());
+            LogInfo("[Worker] Attached to CEF epoch %u on 127.0.0.1:%u", epoch, port);
+        }
+
+        ActivePackInfo pack = ResolveActivePack();
+        ThemeConfig freshCfg = LoadThemeConfig(pack);
+        uint64_t fp = ComputeThemeFingerprint(pack, freshCfg);
+        if (revision == 0 || fp != lastFingerprint) {
+            lastFingerprint = fp;
+            ++revision;
+            cfg = freshCfg;
+
+            ReadFirstExisting(pack.packDir + L"\\theme.css", g_state.themeDir + L"\\theme.css", themeCss);
+            ReadFirstExisting(pack.packDir + L"\\custom.css", g_state.themeDir + L"\\custom.css", customCss);
+            ReadFirstExisting(pack.packDir + L"\\theme_runtime.js", g_state.themeDir + L"\\theme_runtime.js", runtimeJs);
+
+            wp = SyncedWallpapers{};
+            wp.mainSlot     = SyncWallpaperToSteamUi(ResolveBgPath(pack, cfg.mainBackground),     L"main",     revision);
+            wp.friendsSlot  = SyncWallpaperToSteamUi(ResolveBgPath(pack, cfg.friendsBackground),  L"friends",  revision);
+            wp.chatSlot     = SyncWallpaperToSteamUi(ResolveBgPath(pack, cfg.chatBackground),     L"chat",     revision);
+            wp.loginSlot    = SyncWallpaperToSteamUi(ResolveBgPath(pack, cfg.loginBackground),    L"login",    revision);
+            wp.settingsSlot = SyncWallpaperToSteamUi(ResolveBgPath(pack, cfg.settingsBackground), L"settings", revision);
+            wp.overlaySlot  = SyncWallpaperToSteamUi(ResolveBgPath(pack, cfg.overlayBackground),  L"overlay",  revision);
+            varsCss = BuildVariablesCss(cfg, wp);
+
+            LogInfo("[Theme] Loaded rev=%u pack='%s' enabled=%d accent=%s mainBg=%s video=%s",
+                    revision, pack.packName.empty() ? "default" : pack.packName.c_str(),
+                    cfg.enabled ? 1 : 0, cfg.accentColor.c_str(),
+                    wp.mainSlot.cssUrl.c_str(), wp.mainSlot.videoUrl.c_str());
+        }
+
+        std::vector<CdpTarget> targets;
+        if (CdpListTargets(port, targets)) {
+            std::unordered_map<std::string, uint32_t> nextMap;
+            for (const auto& t : targets) {
+                auto it = injectedTargets.find(t.id);
+                if (it != injectedTargets.end()) {
+                    nextMap[t.id] = it->second;
+                }
+            }
+            injectedTargets.swap(nextMap);
+
+            for (const auto& t : targets) {
+                TargetKind kind = ClassifyTarget(t, cfg);
+                if (kind == TargetKind::Ignore) continue;
+
+                auto it = injectedTargets.find(t.id);
+                if (it != injectedTargets.end() && it->second == revision) {
+                    continue;
+                }
+
+                std::string script = BuildInjectionScript(
+                    cfg, kind, wp, varsCss, themeCss, customCss, runtimeJs, revision);
+                if (CdpEvaluateJs(port, t.wsPath, script)) {
+                    injectedTargets[t.id] = revision;
+                    LogInfo("[CDP] Injected rev=%u (%s) into '%s'",
+                            revision, KindToCssClass(kind), t.title.c_str());
+                }
+            }
+        }
+
+        for (int i = 0; i < 10 && !g_state.stopRequested.load(); ++i) {
+            Sleep(100);
+        }
+    }
+
+    LogInfo("[Worker] Theme worker exiting cleanly.");
+}
+
+} // namespace steam_mh
