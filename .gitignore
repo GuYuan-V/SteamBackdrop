@@ -8,6 +8,8 @@ build/
 dist/
 ConfigToolWpf/bin/
 ConfigToolWpf/obj/
+tests/bin/
+tests/obj/
 
 # 运行时日志与本地状态
 *.log

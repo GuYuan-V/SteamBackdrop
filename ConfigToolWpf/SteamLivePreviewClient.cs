@@ -115,6 +115,25 @@ public static class SteamLivePreviewClient
         }
     }
 
+    // Only an explicit area selection or refresh can request a client window.
+    // A chat must be chosen by the user in Steam.
+    internal static bool TryOpenPage(string steamDir, SteamPage page) =>
+        SteamPage.Find(page.Key) is { } known && SteamWindowMirror.ClientStartTime(steamDir) != null &&
+        TryInvokeSteamUri(known.Uri);
+
+    internal static bool TryOpenWindow(string steamDir, SteamView view)
+    {
+        string? page = view switch
+        {
+            SteamView.Library => "main",
+            SteamView.Friends => "friends",
+            SteamView.Settings => "settings",
+            _ => null
+        };
+        return page != null && GetAutoOpenUri(page) is { } uri &&
+            SteamWindowMirror.ClientStartTime(steamDir) != null && TryInvokeSteamUri(uri);
+    }
+
     private static (string? mainWs, string? friendsWs, string? targetWs) FindTargets(JsonDocument doc, string pageKey)
     {
         string? mainWs = null;
@@ -154,7 +173,7 @@ public static class SteamLivePreviewClient
         {
             bool steamRunning = Process.GetProcessesByName("steam").Length > 0;
             snap.StatusNote = (isHtmlMode && steamRunning)
-                ? "补丁模式实机通道未激活：已写入官方调试开关，重启一次 Steam 后即可实时拉取"
+                ? "当前 Steam 没有可用的实机预览连接，已使用模拟预览，不影响导出。"
                 : "Steam 未运行或尚未就绪，当前显示模拟预览";
             return snap;
         }

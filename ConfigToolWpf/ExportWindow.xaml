@@ -1,0 +1,29 @@
+<Window x:Class="SteamMhConfigTool.ExportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="导出美化包" Width="495" Height="495" ResizeMode="NoResize"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="#181A1F" Foreground="#E6E9EF" FontFamily="Microsoft YaHei UI, Segoe UI">
+    <DockPanel Margin="20">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Button DockPanel.Dock="Right" Content="全选" Style="{StaticResource FlatBtn}" Click="SelectAll_Click"/>
+            <TextBlock Text="选择一起导出的美化包" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Top" FontSize="12" Foreground="#ABB7C7" Margin="0,0,0,12"
+                   Text="当前草稿会默认启用，其他勾选的包可在 Steam 主窗口切换。"/>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button Content="取消" Style="{StaticResource FlatBtn}" IsCancel="True" Margin="0,0,8,0"/>
+            <Button x:Name="Confirm" Style="{StaticResource PrimaryBtn}" IsDefault="True" Click="Confirm_Click"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <CheckBox x:Name="Entry" Content="包含入口文件 index.html（首次安装用）" Click="Entry_Click"/>
+            <TextBlock x:Name="FormatHint" Margin="0,7,0,0" TextWrapping="Wrap" FontSize="12" LineHeight="20" Foreground="#B9C4D2"
+                       Text="默认仅导出 steamui\steam_mh_static，复制到已装有入口的 Steam 后使用。不会覆盖 Steam 原文件，会替换现有美化包清单。"/>
+        </StackPanel>
+        <Border BorderBrush="#363D49" BorderThickness="1" CornerRadius="3" Background="#20232A">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14,8">
+                <StackPanel x:Name="Choices"/>
+            </ScrollViewer>
+        </Border>
+    </DockPanel>
+</Window>

@@ -1,172 +1,335 @@
-// SteamBackdrop Zero-DLL Bootstrapper (runs inside SharedJSContext via steamui/index.html)
+// Runs in Steam's SharedJSContext. One selection drives all desktop popups.
 (function () {
   if (window.__steamMhStaticBooted) return;
   window.__steamMhStaticBooted = true;
 
-  var trackedWins = new Set();
-  var injectedRev = new WeakMap();
-  var currentBundle = null;
-  var popupHooked = false;
+  const trackedWins = new Map();
+  const applied = new WeakMap();
+  const staticRoot = 'https://steamloopback.host/steam_mh_static/';
+  let popupManager;
+  let catalog = null;
+  let menuKey = '';
+  let selected = null;
+  let currentBundle = null;
 
-  // Hook window.open early so Login / Main / Friends popups are tracked from frame 1
+  function track(w, name) {
+    if (!w) return;
+    const previous = trackedWins.get(w);
+    trackedWins.set(w, typeof name === 'string' && name ? name : previous || '');
+    if (previous === undefined) {
+      setTimeout(() => applyToWindow(w), 120);
+      setTimeout(() => applyToWindow(w), 650);
+    }
+  }
+
+  // Login can appear before Steam registers the popup manager.
   if (typeof window.open === 'function') {
-    var origOpen = window.open;
+    const origOpen = window.open;
     window.open = function () {
-      var w = origOpen.apply(this, arguments);
-      if (w) {
-        trackedWins.add(w);
-        setTimeout(function () { applyToWindow(w); }, 120);
-        setTimeout(function () { applyToWindow(w); }, 650);
-      }
+      const w = origOpen.apply(this, arguments);
+      track(w, arguments[1]);
       return w;
     };
   }
 
-  function classifyWindow(w, popupName) {
-    var title = '';
-    try { title = (w.document && w.document.title) ? w.document.title : ''; } catch (e) {}
-    var low = (title + ' ' + (popupName || '')).toLowerCase();
-
-    if (low.indexOf('sp overlay') !== -1 || low.indexOf('overlay') !== -1) return 'smh-overlay';
-    if (low.indexOf('sign in') !== -1 || low.indexOf('login') !== -1 || title.indexOf('登录') !== -1) return 'smh-login';
-    if (low.indexOf('settings') !== -1 || low.indexOf('properties') !== -1 || title.indexOf('设置') !== -1 || title.indexOf('属性') !== -1) return 'smh-settings';
-    if (low.indexOf('friends list') !== -1 || title.indexOf('好友列表') !== -1) return 'smh-friends';
-    if ((low.indexOf('chat') !== -1 || title.indexOf('聊天') !== -1 || title.indexOf('好友') !== -1) && low.indexOf('root menu') === -1) return 'smh-chat';
+  function classifyWindow(title, popupName) {
+    const label = title + ' ' + popupName;
+    if (/overlay/i.test(label)) return 'smh-overlay';
+    if (/sign in|login|登录/i.test(label)) return 'smh-login';
+    if (/settings|properties|设置|属性/i.test(label)) return 'smh-settings';
+    if (/friends[ _-]*list|好友列表/i.test(label)) return 'smh-friends';
+    if (/chat|聊天|好友/i.test(label) && !/root menu/i.test(label)) return 'smh-chat';
     return 'smh-main';
   }
 
-  function pickVideoUrl(bundle, kind) {
-    var v = bundle.videos || {};
-    var mainV = v.main || '';
-    var frV = v.friends || mainV;
-    if (kind === 'smh-friends') return frV;
-    if (kind === 'smh-chat') return v.chat || frV;
-    if (kind === 'smh-login') return v.login || mainV;
-    if (kind === 'smh-settings') return v.settings || mainV;
-    if (kind === 'smh-overlay') return v.overlay || mainV;
-    return mainV;
+  function selectPack(name, remember) {
+    const index = catalog.packs.findIndex(pack => pack.name === name);
+    selected = catalog.packs[index] || null;
+    currentBundle = { ...selected, enabled: !!selected, rev: catalog.rev + ':' + index };
+    if (remember) {
+      try {
+        localStorage.setItem('steam-mh-selection', JSON.stringify({ rev: catalog.rev, name }));
+      } catch (_) { /* Selection still works when storage is disabled. */ }
+    }
+    scanPopupManager();
   }
 
-  function applyToWindow(w, popupName) {
-    if (!w || !currentBundle) return;
+  function loadCatalog(data) {
+    const updating = !!catalog;
+    catalog = data;
+    menuKey = JSON.stringify(data.packs.map(pack => pack.name));
+    let name = data.enabled === false ? '' : data.defaultPack || data.packs[0].name;
+    if (!updating) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('steam-mh-selection'));
+        if (saved && saved.rev === data.rev) name = saved.name;
+      } catch (_) {}
+    }
+    if (name && !data.packs.some(pack => pack.name === name)) name = data.packs[0].name;
+    selectPack(name, updating);
+  }
+
+  // Steam's about:blank popups share this context's origin. Load the adapter
+  // once here, then apply it synchronously even to a newly opened popup.
+  function loadSharedRuntime(rev) {
+    return new Promise(resolve => {
+      const script = document.createElement('script');
+      script.id = 'steam-mh-shared-runtime';
+      script.src = staticRoot + 'theme_runtime.js?v=' + encodeURIComponent(rev);
+      script.onload = script.onerror = resolve;
+      document.head.appendChild(script);
+    });
+  }
+
+  // Keep the picker outside Steam's React tree and isolate its styles from themes.
+  function buildSwitcher(doc) {
+    const host = doc.createElement('steam-mh-switcher');
+    host.id = 'steam-mh-switcher';
+    host.menuKey = menuKey;
+    host.style.cssText = 'position:fixed!important;top:5px!important;left:50%!important;transform:translateX(-50%)!important;z-index:2147483647!important;-webkit-app-region:no-drag;pointer-events:auto';
+    const root = host.attachShadow({ mode: 'open' });
+    const style = doc.createElement('style');
+    style.textContent = `
+      button {
+        font: 13px/20px "Microsoft YaHei UI", "Segoe UI", sans-serif;
+        color:#dce5f0; background:transparent; border:0; border-radius:3px;
+        cursor:pointer; -webkit-app-region:no-drag;
+      }
+      button:hover,button:focus-visible,#toggle[aria-expanded=true] { background:#394857; color:white }
+      #toggle { display:block; font-size:12px; padding:2px 10px; background:rgba(25,33,44,.85) }
+      #toggle::after { content:''; display:inline-block; margin:0 1px 3px 8px; width:5px; height:5px;
+        border:solid currentColor; border-width:0 1px 1px 0; transform:rotate(45deg) }
+      #packs { position:absolute; top:29px; left:50%; transform:translateX(-50%); background:#202934;
+        width:min(240px,85vw); max-height:65vh; overflow:auto; padding:5px; border:1px solid #415165;
+        border-radius:5px; box-shadow:0 8px 24px #0007; -webkit-app-region:no-drag }
+      #packs button { display:block; width:100%; padding:7px 10px; text-align:left;
+        text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+      #packs button::before { display:inline-block; width:22px; content:'' }
+      #packs button[aria-pressed=true] { background:#2e4051; color:#fff }
+      #packs button[aria-pressed=true]::before { content:'✓'; color:var(--smh-accent,#7bd5ff) }
+      #packs button[data-pack=""] { margin-top:4px; border-top:1px solid #415165 }
+      #pick-style::before { content:'◎'!important; color:#92e4d5 }
+    `;
+    const toggle = doc.createElement('button');
+    toggle.id = 'toggle';
+    toggle.textContent = '美化包';
+    toggle.setAttribute('aria-controls', 'packs');
+    toggle.setAttribute('aria-expanded', 'false');
+    const menu = doc.createElement('div');
+    menu.id = 'packs';
+    menu.hidden = true;
+    root.append(style, toggle, menu);
+
+    function close() {
+      menu.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+      doc.removeEventListener('pointerdown', outside, true);
+      doc.removeEventListener('keydown', escape, true);
+    }
+    function outside(event) {
+      if (!event.composedPath().includes(host)) close();
+    }
+    function escape(event) {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        close();
+        toggle.focus();
+      }
+    }
+    toggle.onclick = () => {
+      if (!menu.hidden) return close();
+      menu.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
+      doc.addEventListener('pointerdown', outside, true);
+      doc.addEventListener('keydown', escape, true);
+      menu.querySelector('[aria-pressed=true]')?.focus();
+    };
+    for (const name of [...catalog.packs.map(pack => pack.name), '']) {
+      const button = doc.createElement('button');
+      button.dataset.pack = name;
+      button.textContent = button.title = name || '恢复原版';
+      button.onclick = () => {
+        close();
+        window.__steamMhPicker?.stop();
+        toggle.focus();
+        selectPack(name, true);
+      };
+      menu.appendChild(button);
+    }
+    if (window.__steamMhPicker) {
+      const button = doc.createElement('button');
+      button.id = 'pick-style';
+      button.textContent = '选取样式';
+      button.onclick = () => {
+        close();
+        scanPopupManager();
+        window.__steamMhPicker.start([...trackedWins.keys()]);
+      };
+      menu.appendChild(button);
+    }
+    host.dismiss = close;
+    doc.body.appendChild(host);
+    return host;
+  }
+
+  function syncSwitcher(doc, show) {
+    let host = doc.getElementById('steam-mh-switcher');
+    if (host && (!show || host.menuKey !== menuKey)) {
+      host.dismiss();
+      host.remove();
+      host = null;
+    }
+    if (!show) return;
+    if (!host) host = buildSwitcher(doc);
+    const name = selected?.name || '';
+    if (host.dataset.selected === name) return;
+    host.dataset.selected = name;
+    host.shadowRoot.getElementById('toggle').title = '当前 · ' + (name || '原版 Steam');
+    host.shadowRoot.querySelectorAll('[data-pack]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.pack === name));
+    });
+  }
+
+  function applyToWindow(w) {
+    if (!currentBundle || !trackedWins.has(w)) return;
     try {
       if (w.closed) {
         trackedWins.delete(w);
         return;
       }
-      var doc = w.document;
-      if (!doc || !doc.documentElement || !doc.head) return;
+      const doc = w.document;
+      if (!doc || !doc.documentElement || !doc.head || !doc.body) return;
 
-      var kind = classifyWindow(w, popupName);
-      if ((kind === 'smh-friends' || kind === 'smh-chat') && !currentBundle.themeFriends) {
-        return;
+      const popupName = trackedWins.get(w);
+      const kind = classifyWindow(doc.title, popupName);
+      const main = kind === 'smh-main' && (doc.title === 'Steam' || /^(SP Desktop|MainWindow)(?:_uid\d+)?$/i.test(popupName));
+      if (catalog) syncSwitcher(doc, main);
+
+      const revKey = currentBundle.rev + ':' + kind;
+      if (applied.get(doc.body) === revKey) return;
+      const root = doc.documentElement;
+      const excluded = (kind === 'smh-friends' || kind === 'smh-chat') && currentBundle.themeFriends === false;
+      const enabled = currentBundle.enabled && !excluded;
+      // Each slot is resolved at export. An empty video URL means an image.
+      const videoUrl = currentBundle.videos?.[kind.slice(4)] || '';
+      const effectsHtml = typeof currentBundle.effectsHtml === 'string' ? currentBundle.effectsHtml : '';
+      if (!enabled || catalog) {
+        // Keep unchanged animations running while editing colors, opacity or blur.
+        w.__steamMhCleanup?.(enabled ? { videoUrl, effectsHtml } : null);
       }
-
-      var revKey = currentBundle.rev + ':' + kind;
-      if (injectedRev.get(w) === revKey) return;
-
-      var root = doc.documentElement;
-      if (!currentBundle.enabled) {
-        ['steam-mh-vars', 'steam-mh-theme', 'steam-mh-custom', 'steam-mh-runtime'].forEach(function (id) {
-          var el = doc.getElementById(id);
-          if (el) el.remove();
-        });
-        root.classList.remove('smh-enabled', 'smh-main', 'smh-friends', 'smh-chat', 'smh-login', 'smh-settings', 'smh-overlay', 'smh-store', 'smh-hide-whatsnew', 'smh-transparent-sidebar');
-        if (typeof w.__steamMhCleanup === 'function') {
-          try { w.__steamMhCleanup(); } catch (e) {}
-        }
-        injectedRev.set(w, revKey);
-        return;
-      }
-
       root.classList.remove('smh-main', 'smh-friends', 'smh-chat', 'smh-login', 'smh-settings', 'smh-overlay', 'smh-store');
+      doc.getElementById('steam-mh-runtime')?.remove();
+      if (!enabled) {
+        ['steam-mh-vars', 'steam-mh-theme', 'steam-mh-custom'].forEach(id => doc.getElementById(id)?.remove());
+        root.classList.remove('smh-enabled', 'smh-hide-whatsnew', 'smh-transparent-sidebar');
+        root.removeAttribute('data-smh-rev');
+        delete w.__steamMhConfig;
+        applied.set(doc.body, revKey);
+        return;
+      }
+
       root.classList.add('smh-enabled', kind);
       root.classList.toggle('smh-hide-whatsnew', !!currentBundle.hideWhatsNew);
       root.classList.toggle('smh-transparent-sidebar', !!currentBundle.transparentSidebar);
       root.setAttribute('data-smh-rev', String(currentBundle.rev));
 
       function upsertStyle(id, css) {
-        var el = doc.getElementById(id);
+        let el = doc.getElementById(id);
         if (!el) {
           el = doc.createElement('style');
           el.id = id;
-          el.type = 'text/css';
           doc.head.appendChild(el);
         }
         if (el.textContent !== css) el.textContent = css;
       }
-
       upsertStyle('steam-mh-vars', currentBundle.varsCss || '');
       upsertStyle('steam-mh-theme', currentBundle.themeCss || '');
       upsertStyle('steam-mh-custom', currentBundle.customCss || '');
 
       w.__steamMhConfig = {
         rev: currentBundle.rev,
-        kind: kind,
-        videoUrl: pickVideoUrl(currentBundle, kind),
+        kind,
+        videoUrl,
+        effectsHtml,
+        overridesOnly: !!currentBundle.overridesOnly,
         bgPosition: currentBundle.bgPosition || 'center center',
         hideWhatsNew: !!currentBundle.hideWhatsNew,
         transparentSidebar: !!currentBundle.transparentSidebar
       };
+      if (catalog && window.__steamMhMount) {
+        window.__steamMhMount(w);
+      } else {
+        // Existing single-pack installations can still supply a per-window adapter.
+        const sc = doc.createElement('script');
+        sc.id = 'steam-mh-runtime';
+        sc.src = staticRoot + 'theme_runtime.js?v=' + encodeURIComponent(catalog?.rev ?? currentBundle.rev);
+        doc.head.appendChild(sc);
+      }
+      applied.set(doc.body, revKey);
+    } catch (_) { /* A popup may navigate away or close during the scan. */ }
+  }
 
-      // Load theme_runtime.js via same-origin <script> (100% CSP-safe, zero eval)
-      var oldSc = doc.getElementById('steam-mh-runtime');
-      if (oldSc) oldSc.remove();
-      var sc = doc.createElement('script');
-      sc.id = 'steam-mh-runtime';
-      sc.src = 'https://steamloopback.host/steam_mh_static/theme_runtime.js?v=' + encodeURIComponent(currentBundle.rev);
-      doc.head.appendChild(sc);
-
-      injectedRev.set(w, revKey);
-    } catch (e) {}
+  function trackPopup(popup, key) {
+    if (!popup) return;
+    const w = popup.m_popup || popup.window;
+    track(w, popup.m_strName || (typeof key === 'string' && key) || popup.m_strTitle);
   }
 
   function scanPopupManager() {
-    var pm = window.g_PopupManager;
-    if (pm && !popupHooked && typeof pm.AddPopupCreatedCallback === 'function') {
-      popupHooked = true;
+    const pm = window.g_PopupManager;
+    if (pm && pm !== popupManager && typeof pm.AddPopupCreatedCallback === 'function') {
       try {
-        pm.AddPopupCreatedCallback(function (popup) {
-          var w = popup && (popup.m_popup || popup.window);
-          if (w) {
-            trackedWins.add(w);
-            applyToWindow(w, popup.m_strName || popup.m_strTitle || '');
-            setTimeout(function () { applyToWindow(w, popup.m_strName || popup.m_strTitle || ''); }, 350);
-          }
+        pm.AddPopupCreatedCallback(popup => {
+          trackPopup(popup);
+          if (popup) applyToWindow(popup.m_popup || popup.window);
         });
-      } catch (e) {}
+        popupManager = pm;
+      } catch (_) {}
     }
-
-    if (pm && pm.m_mapPopups && typeof pm.m_mapPopups.forEach === 'function') {
-      pm.m_mapPopups.forEach(function (popup, key) {
-        var w = popup && (popup.m_popup || popup.window);
-        if (w) {
-          trackedWins.add(w);
-          applyToWindow(w, key || (popup.m_strTitle || ''));
-        }
-      });
-    }
-
-    trackedWins.forEach(function (w) {
-      applyToWindow(w, '');
-    });
+    pm?.m_mapPopups?.forEach(trackPopup);
+    trackedWins.forEach((_, w) => applyToWindow(w));
   }
 
-  function pollBundle() {
-    fetch('https://steamloopback.host/steam_mh_static/bundle.json?t=' + Date.now(), { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) {
-        if (!data) return;
-        var changed = !currentBundle || currentBundle.rev !== data.rev;
+  async function readJson(file) {
+    const response = await fetch(staticRoot + file + '?t=' + Date.now(), { cache: 'no-store' });
+    return response.ok ? response.json() : null;
+  }
+
+  async function readOverrides(pack, rev) {
+    if (typeof pack.styleFile !== 'string' || !/^styles\/override-[0-9a-f]{16}\.css$/.test(pack.styleFile)) return;
+    try {
+      const response = await fetch(staticRoot + pack.styleFile + '?v=' + encodeURIComponent(rev),
+        { cache: 'no-store', redirect: 'error' });
+      if (response.ok) pack.customCss = await response.text();
+    } catch (_) { /* Keep the embedded fallback if the separate file is unavailable. */ }
+  }
+
+  async function pollBundle() {
+    try {
+      // The editor publishes the tiny revision marker after all files are ready.
+      let expected;
+      if (catalog) {
+        const marker = await readJson('revision.json');
+        if (!marker?.rev || marker.rev === catalog.rev) return;
+        expected = marker.rev;
+      }
+      const data = await readJson('bundle.json');
+      if (!data || (catalog && data.rev !== expected)) return;
+      if (Array.isArray(data.packs) && data.packs.length) {
+        if (!catalog) await loadSharedRuntime(data.rev);
+        await Promise.all(data.packs.map(pack => readOverrides(pack, data.rev)));
+        loadCatalog(data);
+      } else if (!catalog && currentBundle?.rev !== data.rev) {
         currentBundle = data;
-        if (changed) {
-          injectedRev = new WeakMap();
-        }
         scanPopupManager();
-      })
-      .catch(function () {});
+      }
+    } catch (_) { /* Retry while Steam's local files are becoming available. */ }
+    finally {
+      if (!catalog) setTimeout(pollBundle, 1400); // Legacy single-theme hot reload.
+      else if (catalog.liveUpdates === true) setTimeout(pollBundle, 650);
+    }
   }
 
   pollBundle();
-  setInterval(pollBundle, 1400);
+  setInterval(scanPopupManager, 1400);
 })();

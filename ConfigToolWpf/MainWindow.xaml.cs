@@ -16,16 +16,9 @@ using WpfDataFormats = System.Windows.DataFormats;
 
 namespace SteamMhConfigTool;
 
-public sealed class ActivePackData
-{
-    public string activePack { get; set; } = "Default-Teal";
-    public bool enabled { get; set; } = true;
-    public string mode { get; set; } = "dll"; // "dll" or "html-patch"
-    public string patchedClstamp { get; set; } = "";
-}
-
 public sealed class ThemeConfigData
 {
+    public bool overridesOnly { get; set; }
     public bool enabled { get; set; } = true;
     public string preset { get; set; } = "cyber-teal";
     public string mainBackground { get; set; } = "default_backdrop.svg";
@@ -52,27 +45,18 @@ public sealed class ThemeConfigData
 
 public partial class MainWindow : Window
 {
-    private readonly string _exeDir;
-    private string _steamDir = "";
-    private string _themeRootDir = "";     // <SteamDir>\steam_mh
-    private string _packsRootDir = "";     // <SteamDir>\steam_mh\packs
-    private string _activePackName = "Default-Teal";
-    private string _activePackDir = "";    // <SteamDir>\steam_mh\packs\<PackName>
-    private ActivePackData _activeMeta = new();
+    private string _steamDir;
+    private readonly string _themeRootDir;
+    private readonly string _packsRootDir;
+    private string _activePackName = "";
+    private string _activePackDir = "";
+    private string _savedState = "";
     private ThemeConfigData _cfg = new();
     private bool _isInitializing = true;
     private string _activePage = "main";
     private BitmapImage? _capturedRealUi;
     private bool _isPullingLive = false;
     private string _playingVideoPath = "";
-
-    private static readonly string[] VideoExts = { ".mp4", ".webm", ".mov", ".m4v", ".ogv" };
-
-    private static readonly JsonSerializerOptions JsonOpts = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true
-    };
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -89,21 +73,47 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    public MainWindow()
+    public MainWindow() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SteamBackdrop"), ModePatchManager.DetectSteamDir(AppContext.BaseDirectory)) { }
+
+    public MainWindow(string workspace, string steamDir)
     {
         InitializeComponent();
-        _exeDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
-        ResolveSteamDirectories();
-        EnsureDefaultPacksAndMigration();
-        LoadPackListAndActivePack();
-        LoadConfig();
-        SyncUiFromConfig();
-        RefreshModeStatusBanner();
-        _isInitializing = false;
-        UpdatePreview();
-
-        Loaded += async (_, _) => await RefreshLiveSteamPreviewAsync(allowAutoOpen: false);
-        Closed += (_, _) => StopPreviewVideo();
+        Title += $"  v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        _steamDir = steamDir;
+        _themeRootDir = workspace;
+        _packsRootDir = Path.Combine(_themeRootDir, "packs");
+        string selected = PackWorkspace.Initialize(_themeRootDir, _steamDir);
+        RefreshPackComboBox(selected);
+        OpenDraft(_activePackName);
+        RefreshTemplateStatus();
+        _editTimer.Tick += EditTimer_Tick;
+        bool closingAfterSync = false;
+        Closing += async (_, e) =>
+        {
+            if (!IsEnabled || _publishing) { e.Cancel = true; return; }
+            if (!closingAfterSync && _effects?.ConfirmClose() == false) { e.Cancel = true; return; }
+            closingAfterSync = false;
+            if (_sync != null)
+            {
+                // Flush pending editor saves even when closing before the next timer tick.
+                e.Cancel = true;
+                IsEnabled = false;
+                try
+                {
+                    if (!await StopSync()) return;
+                    await Dispatcher.InvokeAsync(() => { IsEnabled = true; closingAfterSync = true; Close(); });
+                }
+                finally { IsEnabled = true; }
+                return;
+            }
+            if (!TrySaveDraft())
+                e.Cancel = System.Windows.MessageBox.Show(this, TxtStatus.Text + "\n要放弃未保存的更改并退出吗？",
+                    "草稿未保存", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes;
+        };
+        Closed += (_, _) => { _editTimer.Stop(); ReleaseEditor(); StopPreviewVideo(); };
     }
 
     private void StopPreviewVideo()
@@ -121,233 +131,28 @@ public partial class MainWindow : Window
         PreviewBgVideo.Visibility = Visibility.Collapsed;
     }
 
-    private void ResolveSteamDirectories()
+    private void RefreshTemplateStatus()
     {
-        try
-        {
-            using var k1 = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-            var p = k1?.GetValue("SteamPath") as string;
-            if (string.IsNullOrWhiteSpace(p))
-            {
-                using var k2 = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Valve\Steam");
-                p = k2?.GetValue("InstallPath") as string;
-            }
-            if (!string.IsNullOrWhiteSpace(p))
-            {
-                p = p.Replace('/', '\\').TrimEnd('\\');
-                if (File.Exists(Path.Combine(p, "steam.exe")))
-                {
-                    _steamDir = p;
-                }
-            }
-        }
-        catch { }
-
-        if (!string.IsNullOrEmpty(_steamDir))
-        {
-            _themeRootDir = Path.Combine(_steamDir, "steam_mh");
-            bool dllInstalled = File.Exists(Path.Combine(_steamDir, "version.dll"));
-            bool steamRunning = Process.GetProcessesByName("steam").Length > 0;
-
-            if (dllInstalled)
-            {
-                TxtSteamTarget.Text = $"已绑定 Steam 目录: {_themeRootDir}  |  {(steamRunning ? "Steam 运行中（支持实时热更新）" : "Steam 未运行")}";
-                TxtSteamTarget.Foreground = new SolidColorBrush(MediaColor.FromRgb(118, 212, 198));
-                BtnDeploySteam.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                TxtSteamTarget.Text = $"检测到 Steam: {_steamDir}（尚未部署 version.dll，可点击右侧一键安装）";
-                TxtSteamTarget.Foreground = new SolidColorBrush(MediaColor.FromRgb(245, 190, 65));
-                BtnDeploySteam.Visibility = Visibility.Visible;
-            }
-        }
-        else
-        {
-            _themeRootDir = _exeDir;
-            TxtSteamTarget.Text = $"未检测到 Steam 注册表路径，当前使用本地目录: {_themeRootDir}";
-            TxtSteamTarget.Foreground = new SolidColorBrush(MediaColor.FromRgb(245, 190, 65));
-        }
-
-        _packsRootDir = Path.Combine(_themeRootDir, "packs");
-        Directory.CreateDirectory(_themeRootDir);
-        Directory.CreateDirectory(_packsRootDir);
-        Directory.CreateDirectory(Path.Combine(_themeRootDir, "backgrounds"));
+        TxtSteamTarget.Text = File.Exists(Path.Combine(_steamDir, "steamui", "index.html"))
+            ? $"Steam  ·  {_steamDir}     " + (_sync == null
+                ? "本地编辑中。快速导入或开启实时同步后才会写入 Steam。"
+                : $"正在同步「{_activePackName}」的参数、背景和已保存的 CSS / JS。")
+            : @"未找到 Steam。可编辑草稿、导出独立样式包，查看原版样式或快速导入前请选择 Steam 根目录。";
     }
 
-    private void EnsureDefaultPacksAndMigration()
+    private void BtnChooseSteam_Click(object sender, RoutedEventArgs e)
     {
-        // Migrate existing single-pack root config.json & backgrounds into packs\Default-Teal if packs is empty
-        if (Directory.GetDirectories(_packsRootDir).Length == 0)
+        var picker = new OpenFolderDialog { Title = @"选择包含 steamui\index.html 的 Steam 根目录" };
+        if (picker.ShowDialog(this) != true) return;
+        if (!File.Exists(Path.Combine(picker.FolderName, "steamui", "index.html")))
         {
-            string defaultDir = Path.Combine(_packsRootDir, "Default-Teal");
-            Directory.CreateDirectory(defaultDir);
-            Directory.CreateDirectory(Path.Combine(defaultDir, "backgrounds"));
-
-            string legacyCfg = Path.Combine(_themeRootDir, "config.json");
-            if (File.Exists(legacyCfg))
-            {
-                File.Copy(legacyCfg, Path.Combine(defaultDir, "config.json"), true);
-            }
-            else
-            {
-                File.WriteAllText(Path.Combine(defaultDir, "config.json"),
-                    JsonSerializer.Serialize(new ThemeConfigData(), JsonOpts));
-            }
-
-            string legacyBgDir = Path.Combine(_themeRootDir, "backgrounds");
-            if (Directory.Exists(legacyBgDir))
-            {
-                foreach (var f in Directory.GetFiles(legacyBgDir))
-                {
-                    File.Copy(f, Path.Combine(defaultDir, "backgrounds", Path.GetFileName(f)), true);
-                }
-            }
-            string legacyCustom = Path.Combine(_themeRootDir, "custom.css");
-            if (File.Exists(legacyCustom))
-            {
-                File.Copy(legacyCustom, Path.Combine(defaultDir, "custom.css"), true);
-            }
-        }
-
-        // Ensure two extra starter packs exist so multi-pack switching works out of the box
-        EnsureStarterPack("Cyber-Blue", new ThemeConfigData
-        {
-            preset = "cyber-blue",
-            accentColor = "#00b4d8",
-            accentHover = "#48cae4",
-            globalDarkness = 16,
-            gameListBlurPx = 5,
-            sidebarOpacity = 36,
-            mainContentBlurPx = 12,
-            mainContentDarkness = 40
-        });
-        EnsureStarterPack("Sakura-Pink", new ThemeConfigData
-        {
-            preset = "sakura-pink",
-            accentColor = "#ff75a0",
-            accentHover = "#ff9ebb",
-            globalDarkness = 12,
-            gameListBlurPx = 3,
-            sidebarOpacity = 30,
-            mainContentBlurPx = 10,
-            mainContentDarkness = 34
-        });
-
-        // Copy any bundled packs from exeDir\packs if present
-        string bundledPacks = Path.Combine(_exeDir, "packs");
-        if (!string.Equals(_exeDir, _themeRootDir, StringComparison.OrdinalIgnoreCase) && Directory.Exists(bundledPacks))
-        {
-            foreach (var srcPack in Directory.GetDirectories(bundledPacks))
-            {
-                string name = Path.GetFileName(srcPack);
-                string dstPack = Path.Combine(_packsRootDir, name);
-                if (!Directory.Exists(dstPack))
-                {
-                    CopyDirectoryRecursive(srcPack, dstPack);
-                }
-            }
-        }
-    }
-
-    private void EnsureStarterPack(string name, ThemeConfigData presetCfg)
-    {
-        string dir = Path.Combine(_packsRootDir, name);
-        if (Directory.Exists(dir)) return;
-        Directory.CreateDirectory(dir);
-        Directory.CreateDirectory(Path.Combine(dir, "backgrounds"));
-        File.WriteAllText(Path.Combine(dir, "config.json"), JsonSerializer.Serialize(presetCfg, JsonOpts));
-        File.WriteAllText(Path.Combine(dir, "custom.css"), $"/* {name} 自定义样式 */\n");
-    }
-
-    private void LoadPackListAndActivePack()
-    {
-        string activeJsonPath = Path.Combine(_themeRootDir, "active.json");
-        _activeMeta = new ActivePackData();
-        if (File.Exists(activeJsonPath))
-        {
-            try
-            {
-                var active = JsonSerializer.Deserialize<ActivePackData>(File.ReadAllText(activeJsonPath), JsonOpts);
-                if (active != null) _activeMeta = active;
-            }
-            catch { }
-        }
-        else if (!string.IsNullOrEmpty(_steamDir))
-        {
-            // Auto-detect initial mode from Steam folder state
-            bool hasDll = File.Exists(Path.Combine(_steamDir, "version.dll"));
-            var hc = ModePatchManager.CheckIndexHtmlPatch(_steamDir);
-            if (!hasDll && hc.IsPatched) _activeMeta.mode = "html-patch";
-        }
-
-        string desiredPack = string.IsNullOrWhiteSpace(_activeMeta.activePack) ? "Default-Teal" : _activeMeta.activePack;
-        RefreshPackComboBox(desiredPack);
-
-        bool prevInit = _isInitializing;
-        _isInitializing = true;
-        CmbRunMode.SelectedIndex = string.Equals(_activeMeta.mode, "html-patch", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-        _isInitializing = prevInit;
-    }
-
-    private void RefreshModeStatusBanner()
-    {
-        if (string.IsNullOrEmpty(_steamDir))
-        {
-            TxtSteamTarget.Text = $"未检测到 Steam 注册表路径，当前使用本地目录: {_themeRootDir}";
-            TxtSteamTarget.Foreground = new SolidColorBrush(MediaColor.FromRgb(245, 190, 65));
-            BtnDeploySteam.Visibility = Visibility.Collapsed;
-            BtnRepatchHtml.Visibility = Visibility.Collapsed;
-            BtnCreateShortcut.Visibility = Visibility.Collapsed;
+            TxtStatus.Text = @"所选目录缺少 steamui\index.html，请重新选择 Steam 根目录。";
             return;
         }
-
-        bool isHtmlMode = string.Equals(_activeMeta.mode, "html-patch", StringComparison.OrdinalIgnoreCase);
-        bool steamRunning = Process.GetProcessesByName("steam").Length > 0;
-        bool dllInstalled = File.Exists(Path.Combine(_steamDir, "version.dll"));
-
-        if (isHtmlMode)
-        {
-            BtnDeploySteam.Visibility = Visibility.Collapsed;
-            BtnCreateShortcut.Visibility = Visibility.Visible;
-            var check = ModePatchManager.CheckIndexHtmlPatch(_steamDir);
-            bool clChanged = !string.IsNullOrEmpty(_activeMeta.patchedClstamp) &&
-                             !string.IsNullOrEmpty(check.CurrentClstamp) &&
-                             _activeMeta.patchedClstamp != check.CurrentClstamp;
-
-            if (!check.IsPatched || clChanged)
-            {
-                BtnRepatchHtml.Visibility = Visibility.Visible;
-                TxtSteamTarget.Text = !check.IsPatched
-                    ? $"[index.html 零DLL模式] 检测到 Steam 已更新或重置 index.html，补丁已失效！请点击右侧「重新打补丁」"
-                    : $"[index.html 零DLL模式] 检测到 Steam 版本更新 ({_activeMeta.patchedClstamp} → {check.CurrentClstamp})，建议点击「重新打补丁」";
-                TxtSteamTarget.Foreground = new SolidColorBrush(MediaColor.FromRgb(245, 190, 65));
-            }
-            else
-            {
-                BtnRepatchHtml.Visibility = Visibility.Collapsed;
-                string dllWarn = dllInstalled ? "（提示：根目录仍残留 version.dll）" : "";
-                TxtSteamTarget.Text = $"[index.html 零DLL模式] 补丁正常 (版本 {check.CurrentClstamp})  |  请通过桌面「Steam (美化版)」启动{dllWarn}";
-                TxtSteamTarget.Foreground = new SolidColorBrush(MediaColor.FromRgb(118, 212, 198));
-            }
-        }
-        else
-        {
-            BtnRepatchHtml.Visibility = Visibility.Collapsed;
-            BtnCreateShortcut.Visibility = Visibility.Collapsed;
-            if (dllInstalled)
-            {
-                BtnDeploySteam.Visibility = Visibility.Collapsed;
-                TxtSteamTarget.Text = $"[DLL 代理模式] 已绑定: {_themeRootDir}  |  {(steamRunning ? "Steam 运行中（支持实时热更新与实机抓图）" : "Steam 未运行（直接双击原版 Steam 即生效）")}";
-                TxtSteamTarget.Foreground = new SolidColorBrush(MediaColor.FromRgb(118, 212, 198));
-            }
-            else
-            {
-                BtnDeploySteam.Visibility = Visibility.Visible;
-                TxtSteamTarget.Text = $"[DLL 代理模式] 检测到 Steam: {_steamDir}（未安装 version.dll，请点击右侧一键安装）";
-                TxtSteamTarget.Foreground = new SolidColorBrush(MediaColor.FromRgb(245, 190, 65));
-            }
-        }
+        if (!string.Equals(_steamDir, picker.FolderName, StringComparison.OrdinalIgnoreCase)) _restartForClient = null;
+        _steamDir = picker.FolderName;
+        _effects?.SetSteamDirectory(_steamDir);
+        RefreshTemplateStatus();
     }
 
     private void RefreshPackComboBox(string selectName)
@@ -356,6 +161,7 @@ public partial class MainWindow : Window
         _isInitializing = true;
 
         var dirs = Directory.GetDirectories(_packsRootDir)
+            .Where(dir => File.Exists(Path.Combine(dir, "config.json")))
             .Select(Path.GetFileName)
             .Where(n => !string.IsNullOrWhiteSpace(n))
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
@@ -380,50 +186,30 @@ public partial class MainWindow : Window
         }
         else
         {
-            _activePackName = "Default-Teal";
-            _activePackDir = _themeRootDir;
+            throw new InvalidDataException("未找到有效的草稿配置，请检查草稿目录中的 config.json。");
         }
 
         _isInitializing = prevInit;
     }
 
-    private string ActivePackConfigPath => Path.Combine(_activePackDir, "config.json");
-
-    private void LoadConfig()
+    private void OpenDraft(string name)
     {
-        _cfg = new ThemeConfigData();
-        string pathToLoad = File.Exists(ActivePackConfigPath)
-            ? ActivePackConfigPath
-            : Path.Combine(_themeRootDir, "config.json");
-
-        if (File.Exists(pathToLoad))
-        {
-            try
-            {
-                string json = File.ReadAllText(pathToLoad);
-                var loaded = JsonSerializer.Deserialize<ThemeConfigData>(json, JsonOpts);
-                if (loaded != null) _cfg = loaded;
-            }
-            catch { }
-        }
-
-        // Respect global enabled toggle in active.json if present
-        string activePath = Path.Combine(_themeRootDir, "active.json");
-        if (File.Exists(activePath))
-        {
-            try
-            {
-                var a = JsonSerializer.Deserialize<ActivePackData>(File.ReadAllText(activePath), JsonOpts);
-                if (a != null) _cfg.enabled = a.enabled;
-            }
-            catch { }
-        }
+        string dir = Path.Combine(_packsRootDir, name);
+        _cfg = PackExporter.ReadConfig(dir);
+        ReleaseEditor();
+        DraftNameBar.Visibility = Visibility.Collapsed;
+        _activePackName = name;
+        _activePackDir = dir;
+        SyncUiFromConfig();
+        UpdatePreview();
+        _savedState = JsonSerializer.Serialize(_cfg);
+        TxtStatus.Text = $"正在编辑「{name}」。导出多个草稿后，可在 Steam 主窗口切换。";
+        if (IsEditing) SwitchEditor(true);
     }
 
     private void SyncUiFromConfig()
     {
         _isInitializing = true;
-        ChkEnabled.IsChecked = _cfg.enabled;
         TxtAccentHex.Text = _cfg.accentColor;
         SldGlobalDark.Value = Math.Clamp(_cfg.globalDarkness, 0, 85);
         SldGameListBlur.Value = Math.Clamp(_cfg.gameListBlurPx, 0, 30);
@@ -434,7 +220,7 @@ public partial class MainWindow : Window
         ChkThemeFriends.IsChecked = _cfg.themeFriends;
         ChkTransparentSidebar.IsChecked = _cfg.transparentSidebar;
         ChkHideWhatsNew.IsChecked = _cfg.hideWhatsNew;
-        ChkThemeStore.IsChecked = _cfg.themeStore;
+        ChkOriginal.IsChecked = _cfg.overridesOnly;
 
         int posIdx = 0;
         for (int i = 0; i < CmbBgPosition.Items.Count; i++)
@@ -465,11 +251,11 @@ public partial class MainWindow : Window
 
     private void ReadUiIntoConfig()
     {
-        _cfg.enabled = ChkEnabled.IsChecked == true;
+        _cfg.enabled = true;
         string hex = (TxtAccentHex.Text ?? "#39c5bb").Trim();
-        if (!hex.StartsWith('#') || hex.Length != 7) hex = "#39c5bb";
+        if (!hex.StartsWith('#') || hex.Length != 7 || !hex.Skip(1).All(Uri.IsHexDigit)) hex = "#39c5bb";
+        if (_cfg.accentColor != hex) _cfg.accentHover = LightenHex(hex);
         _cfg.accentColor = hex;
-        _cfg.accentHover = LightenHex(hex);
         _cfg.globalDarkness = (int)Math.Round(SldGlobalDark.Value);
         _cfg.gameListBlurPx = (int)Math.Round(SldGameListBlur.Value);
         _cfg.sidebarOpacity = (int)Math.Round(SldSidebarAlpha.Value);
@@ -481,37 +267,32 @@ public partial class MainWindow : Window
         _cfg.themeFriends = ChkThemeFriends.IsChecked == true;
         _cfg.transparentSidebar = ChkTransparentSidebar.IsChecked == true;
         _cfg.hideWhatsNew = ChkHideWhatsNew.IsChecked == true;
-        _cfg.themeStore = ChkThemeStore.IsChecked == true;
+        _cfg.overridesOnly = ChkOriginal.IsChecked == true;
         if (CmbBgPosition.SelectedItem is ComboBoxItem item && item.Tag is string tag)
         {
             _cfg.bgPosition = tag;
         }
     }
 
-    private string ResolveImageFullPath(string setting)
-    {
-        if (string.IsNullOrWhiteSpace(setting)) return "";
-        if (Path.IsPathRooted(setting) && File.Exists(setting)) return setting;
-
-        string[] candidates =
-        {
-            Path.Combine(_activePackDir, "backgrounds", setting),
-            Path.Combine(_activePackDir, setting),
-            Path.Combine(_themeRootDir, "backgrounds", setting),
-            Path.Combine(_themeRootDir, setting),
-            Path.Combine(_exeDir, "backgrounds", setting)
-        };
-        foreach (var c in candidates)
-        {
-            if (File.Exists(c)) return c;
-        }
-        return "";
-    }
-
     private void UpdatePreview()
     {
         if (_isInitializing) return;
         ReadUiIntoConfig();
+        _effects?.SetOriginalMode(_cfg.overridesOnly);
+        _effects?.SetFriendsMode(_cfg.themeFriends);
+        foreach (var section in new UIElement[] { ColorPresets, BlurPresets, WallpaperControls,
+                     TxtFontFamily, ChkTransparentSidebar, ChkHideWhatsNew })
+        {
+            section.IsEnabled = !_cfg.overridesOnly;
+            section.Opacity = _cfg.overridesOnly ? 0.5 : 1;
+        }
+        if (_cfg.overridesOnly)
+        {
+            TxtBgInfo.Text = "基于 Steam 原版，只应用自定义 CSS 和 JS。壁纸与配色预设已暂停。";
+            PreviewWallpaperSource.Visibility = Visibility.Hidden;
+            StopPreviewVideo();
+        }
+        else PreviewWallpaperSource.Visibility = Visibility.Visible;
 
         LblGlobalDark.Text = $"{_cfg.globalDarkness}%";
         LblGameListBlur.Text = $"{_cfg.gameListBlurPx} px";
@@ -519,7 +300,8 @@ public partial class MainWindow : Window
         LblMainBlur.Text = $"{_cfg.mainContentBlurPx} px";
         LblMainDark.Text = $"{_cfg.mainContentDarkness}%";
 
-        MediaColor accent = ParseColor(_cfg.accentColor, MediaColor.FromRgb(57, 197, 187));
+        MediaColor accent = _cfg.overridesOnly ? MediaColor.FromRgb(26, 159, 255)
+            : ParseColor(_cfg.accentColor, MediaColor.FromRgb(57, 197, 187));
         var accentBrush = new SolidColorBrush(accent);
         AccentSwatch.Background = accentBrush;
         MiniActiveTabText.Foreground = accentBrush;
@@ -534,26 +316,28 @@ public partial class MainWindow : Window
         MiniTopBar.BorderBrush = new SolidColorBrush(MediaColor.FromArgb(90, accent.R, accent.G, accent.B));
         MiniSidebarTint.BorderBrush = new SolidColorBrush(MediaColor.FromArgb(95, accent.R, accent.G, accent.B));
 
-        PreviewGlobalScrim.Opacity = _cfg.globalDarkness / 100.0;
+        bool original = _cfg.overridesOnly;
+        PreviewGlobalScrim.Opacity = original ? 0 : _cfg.globalDarkness / 100.0;
 
-        MiniSidebarBlurEffect.Radius = _cfg.transparentSidebar ? _cfg.gameListBlurPx * 1.15 : 0;
+        MiniSidebarBlurEffect.Radius = !original && _cfg.transparentSidebar ? _cfg.gameListBlurPx * 1.15 : 0;
         byte sbA = (byte)Math.Round((_cfg.transparentSidebar ? _cfg.sidebarOpacity : 88) * 2.55);
-        MiniSidebarTint.Background = new SolidColorBrush(MediaColor.FromArgb(sbA, 8, 13, 20));
+        MiniSidebarTint.Background = new SolidColorBrush(original ? MediaColor.FromRgb(34, 43, 53) : MediaColor.FromArgb(sbA, 8, 13, 20));
 
-        MiniMainBlurEffect.Radius = _cfg.mainContentBlurPx * 1.15;
+        double blur = original ? 0 : _cfg.mainContentBlurPx * 1.15;
+        MiniMainBlurEffect.Radius = blur;
         byte mcA = (byte)Math.Round(_cfg.mainContentDarkness * 2.55);
-        var mcBrush = new SolidColorBrush(MediaColor.FromArgb(mcA, 8, 13, 20));
+        var mcBrush = new SolidColorBrush(original ? MediaColor.FromRgb(27, 40, 56) : MediaColor.FromArgb(mcA, 8, 13, 20));
         MiniMainTint.Background = mcBrush;
 
-        MiniFriendsBlurEffect.Radius = _cfg.mainContentBlurPx * 1.15;
+        MiniFriendsBlurEffect.Radius = blur;
         MiniFriendsTint.Background = mcBrush;
-        MiniChatBlurEffect.Radius = _cfg.mainContentBlurPx * 1.15;
+        MiniChatBlurEffect.Radius = blur;
         MiniChatTint.Background = mcBrush;
-        MiniLoginBlurEffect.Radius = _cfg.mainContentBlurPx * 1.15;
+        MiniLoginBlurEffect.Radius = blur;
         MiniLoginTint.Background = mcBrush;
-        MiniSettingsBlurEffect.Radius = _cfg.mainContentBlurPx * 1.15;
+        MiniSettingsBlurEffect.Radius = blur;
         MiniSettingsTint.Background = mcBrush;
-        MiniOverlayTint.Background = new SolidColorBrush(MediaColor.FromArgb((byte)Math.Min(210, mcA + 20), 8, 13, 20));
+        MiniOverlayTint.Background = original ? mcBrush : new SolidColorBrush(MediaColor.FromArgb((byte)Math.Min(210, mcA + 20), 8, 13, 20));
 
         // Live transparent Steam UI overlay (if captured and enabled)
         bool showRealPixelOverlay = (ChkUseLiveCapture.IsChecked == true) && (_capturedRealUi != null);
@@ -561,16 +345,15 @@ public partial class MainWindow : Window
         if (showRealPixelOverlay)
         {
             LiveRealUiImage.Source = _capturedRealUi;
-            LiveRealBlurEffect.Radius = ((_cfg.gameListBlurPx + _cfg.mainContentBlurPx) * 0.5) * 0.85;
-            LiveRealTint.Opacity = Math.Clamp(_cfg.mainContentDarkness / 220.0, 0.0, 0.45);
+            LiveRealBlurEffect.Radius = original ? 0 : ((_cfg.gameListBlurPx + _cfg.mainContentBlurPx) * 0.5) * 0.85;
+            LiveRealTint.Opacity = original ? 0 : Math.Clamp(_cfg.mainContentDarkness / 220.0, 0.0, 0.45);
         }
 
         byte hdA = (byte)Math.Round(Math.Min(88, _cfg.sidebarOpacity + 16) * 2.55);
-        MiniTopBar.Background = new SolidColorBrush(MediaColor.FromArgb(hdA, 8, 13, 20));
-        MiniBottomBar.Background = new SolidColorBrush(MediaColor.FromArgb(hdA, 8, 13, 20));
+        MiniTopBar.Background = MiniBottomBar.Background = new SolidColorBrush(
+            original ? MediaColor.FromRgb(23, 29, 37) : MediaColor.FromArgb(hdA, 8, 13, 20));
 
-        MiniWhatsNewShelf.Visibility = _cfg.hideWhatsNew ? Visibility.Collapsed : Visibility.Visible;
-        DisabledOverlay.Visibility = _cfg.enabled ? Visibility.Collapsed : Visibility.Visible;
+        MiniWhatsNewShelf.Visibility = !original && _cfg.hideWhatsNew ? Visibility.Collapsed : Visibility.Visible;
 
         MiniMainUi.Visibility     = (!showRealPixelOverlay && _activePage == "main")     ? Visibility.Visible : Visibility.Collapsed;
         MiniFriendsUi.Visibility  = (!showRealPixelOverlay && _activePage == "friends")  ? Visibility.Visible : Visibility.Collapsed;
@@ -579,6 +362,7 @@ public partial class MainWindow : Window
         MiniSettingsUi.Visibility = (!showRealPixelOverlay && _activePage == "settings") ? Visibility.Visible : Visibility.Collapsed;
         MiniOverlayUi.Visibility  = (!showRealPixelOverlay && _activePage == "overlay")  ? Visibility.Visible : Visibility.Collapsed;
 
+        if (_cfg.overridesOnly || IsEditing) return;
         switch (_cfg.bgPosition)
         {
             case "left center":
@@ -619,10 +403,10 @@ public partial class MainWindow : Window
         bool inherited = _activePage != "main" && string.IsNullOrWhiteSpace(slotVal);
         string bgSetting = inherited ? _cfg.mainBackground : slotVal;
 
-        string fullPath = ResolveImageFullPath(bgSetting);
+        string fullPath = PackExporter.ResolveMedia(_themeRootDir, _activePackDir, bgSetting);
         string inheritNote = inherited ? "（跟随主背景）" : "";
         string ext = string.IsNullOrEmpty(fullPath) ? "" : Path.GetExtension(fullPath).ToLowerInvariant();
-        bool isVideo = VideoExts.Contains(ext);
+        bool isVideo = PackExporter.VideoExts.Contains(ext);
 
         if (isVideo && !string.IsNullOrEmpty(fullPath))
         {
@@ -705,14 +489,9 @@ public partial class MainWindow : Window
 
         try
         {
-            bool isHtmlMode = string.Equals(_activeMeta.mode, "html-patch", StringComparison.OrdinalIgnoreCase);
-            if (isHtmlMode && !string.IsNullOrEmpty(_steamDir))
-            {
-                ModePatchManager.EnableCefDebugFile(_steamDir);
-            }
-
-            bool wantPixel = ChkUseLiveCapture.IsChecked == true;
-            var snap = await SteamLivePreviewClient.CaptureAsync(_themeRootDir, _activePage, isHtmlMode, wantPixel, allowAutoOpen);
+            string installedRoot = Path.Combine(_steamDir, "steam_mh");
+            var snap = await SteamLivePreviewClient.CaptureAsync(installedRoot, _activePage,
+                !File.Exists(Path.Combine(_steamDir, "version.dll")), ChkUseLiveCapture.IsChecked == true, allowAutoOpen);
 
             _capturedRealUi = snap.TransparentUiImage;
 
@@ -774,22 +553,17 @@ public partial class MainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath)) return;
 
-        string ext = Path.GetExtension(sourcePath).ToLowerInvariant();
-        string[] allowed = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".svg", ".mp4", ".webm", ".mov", ".m4v", ".ogv" };
-        if (!allowed.Contains(ext))
+        if (!PackExporter.IsMedia(sourcePath))
         {
-            TxtStatus.Text = "不支持的格式，请选择 MP4 / WebM / GIF / WebP / PNG / JPG。";
+            TxtStatus.Text = "请选择支持的图片或视频文件。";
             return;
         }
-
-        string fileName = Path.GetFileName(sourcePath);
-        string packBgDir = Path.Combine(_activePackDir, "backgrounds");
-        Directory.CreateDirectory(packBgDir);
-        string dstPath = Path.Combine(packBgDir, fileName);
-
-        if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(dstPath), StringComparison.OrdinalIgnoreCase))
+        string fileName;
+        try { fileName = PackWorkspace.ImportMedia(sourcePath, Path.Combine(_activePackDir, "backgrounds")); }
+        catch (Exception ex)
         {
-            File.Copy(sourcePath, dstPath, true);
+            TxtStatus.Text = $"导入失败：{ex.Message}";
+            return;
         }
 
         switch (_activePage)
@@ -803,96 +577,61 @@ public partial class MainWindow : Window
         }
 
         UpdatePreview();
-        TxtStatus.Text = $"已载入到美化包 [{_activePackName}]：{fileName}（点击右下角「应用到 Steam」生效）";
+        TxtStatus.Text = $"已载入 {fileName}，导出时会自动保存草稿。";
     }
 
-    private void SaveAndApply()
+    private bool TrySaveDraft()
     {
-        ReadUiIntoConfig();
-
-        EnsureBgInPack(_cfg.mainBackground);
-        EnsureBgInPack(_cfg.friendsBackground);
-        EnsureBgInPack(_cfg.chatBackground);
-        EnsureBgInPack(_cfg.loginBackground);
-        EnsureBgInPack(_cfg.settingsBackground);
-        EnsureBgInPack(_cfg.overlayBackground);
-
-        Directory.CreateDirectory(_activePackDir);
-        string cfgJson = JsonSerializer.Serialize(_cfg, JsonOpts);
-        File.WriteAllText(ActivePackConfigPath, cfgJson);
-
-        _activeMeta.activePack = _activePackName;
-        _activeMeta.enabled = _cfg.enabled;
-
-        bool isHtmlMode = string.Equals(_activeMeta.mode, "html-patch", StringComparison.OrdinalIgnoreCase);
-        if (isHtmlMode && !string.IsNullOrEmpty(_steamDir))
+        try
         {
-            ModePatchManager.WriteStaticBundle(_steamDir, _themeRootDir, _activePackDir, _exeDir, _cfg);
-            var (ok, cl, _) = ModePatchManager.PatchIndexHtml(_steamDir);
-            if (ok && !string.IsNullOrEmpty(cl)) _activeMeta.patchedClstamp = cl;
+            ReadUiIntoConfig();
+            var state = JsonSerializer.Serialize(_cfg);
+            if (state != _savedState)
+            {
+                PackWorkspace.Save(_activePackDir, _cfg);
+                _savedState = state;
+            }
+            File.WriteAllText(Path.Combine(_themeRootDir, "last-pack.txt"), _activePackName);
+            return true;
         }
-
-        File.WriteAllText(Path.Combine(_themeRootDir, "active.json"), JsonSerializer.Serialize(_activeMeta, JsonOpts));
-        RefreshModeStatusBanner();
-
-        bool steamRunning = Process.GetProcessesByName("steam").Length > 0;
-        TxtStatus.Text = steamRunning
-            ? $"已应用美化包 [{_activePackName}]！Steam 将在约 1 秒内热刷新生效。"
-            : $"已保存美化包 [{_activePackName}]！下次启动 Steam 自动生效。";
-    }
-
-    private void EnsureBgInPack(string bgName)
-    {
-        if (string.IsNullOrWhiteSpace(bgName)) return;
-        string dst = Path.Combine(_activePackDir, "backgrounds", Path.GetFileName(bgName));
-        if (File.Exists(dst)) return;
-        string src = ResolveImageFullPath(bgName);
-        if (!string.IsNullOrEmpty(src) && File.Exists(src))
+        catch (Exception ex)
         {
-            Directory.CreateDirectory(Path.Combine(_activePackDir, "backgrounds"));
-            File.Copy(src, dst, true);
+            TxtStatus.Text = $"保存失败：{ex.Message}";
+            return false;
         }
     }
 
-    private string? PromptPackName(string title, string defaultName)
+    private bool _cloneDraft;
+
+    private void StartDraft(bool clone)
     {
-        var win = new Window
-        {
-            Title = title,
-            Width = 360,
-            Height = 148,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = this,
-            ResizeMode = ResizeMode.NoResize,
-            Background = new SolidColorBrush(MediaColor.FromRgb(24, 26, 31)),
-            Foreground = new SolidColorBrush(MediaColor.FromRgb(230, 233, 239)),
-            FontFamily = FontFamily
-        };
-        var panel = new StackPanel { Margin = new Thickness(14) };
-        panel.Children.Add(new TextBlock { Text = "请输入美化包名称（将作为 packs 下的目录名）：", Margin = new Thickness(0, 0, 0, 8), FontSize = 12 });
-        var tb = new System.Windows.Controls.TextBox { Text = defaultName, Margin = new Thickness(0, 0, 0, 12) };
-        panel.Children.Add(tb);
-
-        var btns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
-        var btnCancel = new System.Windows.Controls.Button { Content = "取消", Style = (Style)FindResource("FlatBtn"), Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-        var btnOk = new System.Windows.Controls.Button { Content = "确定", Style = (Style)FindResource("PrimaryBtn"), IsDefault = true };
-        btnOk.Click += (_, _) => { win.DialogResult = true; win.Close(); };
-        btns.Children.Add(btnCancel);
-        btns.Children.Add(btnOk);
-        panel.Children.Add(btns);
-        win.Content = panel;
-
-        tb.SelectAll();
-        tb.Focus();
-        if (win.ShowDialog() == true)
-        {
-            string raw = tb.Text.Trim();
-            foreach (char bad in Path.GetInvalidFileNameChars()) raw = raw.Replace(bad.ToString(), "");
-            return string.IsNullOrWhiteSpace(raw) ? null : raw;
-        }
-        return null;
+        _cloneDraft = clone;
+        DraftNameBar.Visibility = Visibility.Visible;
+        DraftAction.Text = clone ? "复制当前草稿" : "新建草稿";
+        DraftName.Text = clone ? _activePackName + "-副本" : "My-Theme";
+        NewDraftOriginal.Visibility = clone ? Visibility.Collapsed : Visibility.Visible;
+        NewDraftOriginal.IsChecked = IsEditing || _cfg.overridesOnly;
+        DraftName.SelectAll();
+        DraftName.Focus();
     }
 
+    private void CancelDraft_Click(object sender, RoutedEventArgs e) => DraftNameBar.Visibility = Visibility.Collapsed;
+
+    private void DraftName_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter) CreateDraft_Click(sender, e);
+        else if (e.Key == System.Windows.Input.Key.Escape) CancelDraft_Click(sender, e);
+        else return;
+        e.Handled = true;
+    }
+
+    private void Main_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.S ||
+            System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control) return;
+        e.Handled = true;
+        BtnSave_Click(sender, e);
+    }
     // ==================== EVENT HANDLERS ====================
 
     private void OnSettingChanged(object sender, RoutedEventArgs e) => UpdatePreview();
@@ -911,51 +650,42 @@ public partial class MainWindow : Window
     {
         if (_isInitializing) return;
         if (CmbPack.SelectedItem is not string name || string.IsNullOrWhiteSpace(name)) return;
-        _activePackName = name;
-        _activePackDir = Path.Combine(_packsRootDir, name);
-        LoadConfig();
-        SyncUiFromConfig();
-        UpdatePreview();
-        TxtStatus.Text = $"已切换到美化包 [{_activePackName}]（点击右下角「应用到 Steam」即可热切换）";
+        if (TrySaveAll())
+        {
+            try { OpenDraft(name); return; }
+            catch (Exception ex) { TxtStatus.Text = ex.Message; }
+        }
+        RefreshPackComboBox(_activePackName);
     }
 
-    private void BtnNewPack_Click(object sender, RoutedEventArgs e)
+    private void BtnNewPack_Click(object sender, RoutedEventArgs e) => StartDraft(false);
+    private void BtnClonePack_Click(object sender, RoutedEventArgs e) => StartDraft(true);
+
+    private void CreateDraft_Click(object sender, RoutedEventArgs e)
     {
-        string? name = PromptPackName("新建美化包", "My-Theme");
-        if (string.IsNullOrEmpty(name)) return;
+        if (_publishing || _sync != null) return;
+        string name = DraftName.Text.Trim();
+        if (string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            name.EndsWith('.') || name.Length > 100)
+        {
+            TxtStatus.Text = "请输入有效的草稿名称，最多 100 个字符，末尾不能有句点。";
+            return;
+        }
+        if (!TrySaveAll()) return;
         string dir = Path.Combine(_packsRootDir, name);
         if (Directory.Exists(dir))
         {
-            TxtStatus.Text = $"美化包 [{name}] 已存在。";
+            TxtStatus.Text = $"草稿「{name}」已存在。";
             return;
         }
-        Directory.CreateDirectory(dir);
-        Directory.CreateDirectory(Path.Combine(dir, "backgrounds"));
-        File.WriteAllText(Path.Combine(dir, "config.json"), JsonSerializer.Serialize(new ThemeConfigData(), JsonOpts));
-        File.WriteAllText(Path.Combine(dir, "custom.css"), $"/* {name} 自定义样式 */\n");
-        RefreshPackComboBox(name);
-        LoadConfig();
-        SyncUiFromConfig();
-        UpdatePreview();
-        TxtStatus.Text = $"已创建新美化包 [{name}]。";
-    }
-
-    private void BtnClonePack_Click(object sender, RoutedEventArgs e)
-    {
-        string? name = PromptPackName("复制当前美化包", _activePackName + "-副本");
-        if (string.IsNullOrEmpty(name)) return;
-        string dst = Path.Combine(_packsRootDir, name);
-        if (Directory.Exists(dst))
+        try
         {
-            TxtStatus.Text = $"美化包 [{name}] 已存在。";
-            return;
+            if (_cloneDraft) PackWorkspace.CopyPack(_themeRootDir, _activePackDir, dir);
+            else PackWorkspace.Create(dir, new() { overridesOnly = NewDraftOriginal.IsChecked == true });
+            OpenDraft(name);
+            RefreshPackComboBox(name);
         }
-        CopyDirectoryRecursive(_activePackDir, dst);
-        RefreshPackComboBox(name);
-        LoadConfig();
-        SyncUiFromConfig();
-        UpdatePreview();
-        TxtStatus.Text = $"已复制生成美化包 [{name}]。";
+        catch (Exception ex) { TxtStatus.Text = $"创建失败：{ex.Message}"; }
     }
 
     private void BtnOpenPacksDir_Click(object sender, RoutedEventArgs e)
@@ -973,13 +703,14 @@ public partial class MainWindow : Window
             _capturedRealUi = null;
             BtnClearBg.Content = _activePage == "main" ? "恢复默认图" : "跟随主背景";
             UpdatePreview();
-            await RefreshLiveSteamPreviewAsync(allowAutoOpen: ChkUseLiveCapture.IsChecked == true);
+            if (ChkUseLiveCapture.IsChecked == true) await RefreshLiveSteamPreviewAsync(allowAutoOpen: true);
         }
     }
 
     private async void BtnPullLive_Click(object sender, RoutedEventArgs e)
     {
-        await RefreshLiveSteamPreviewAsync(allowAutoOpen: true);
+        if (ChkUseLiveCapture.IsChecked != true) ChkUseLiveCapture.IsChecked = true;
+        else await RefreshLiveSteamPreviewAsync(allowAutoOpen: true);
     }
 
     private async void ChkUseLiveCapture_Changed(object sender, RoutedEventArgs e)
@@ -1092,241 +823,72 @@ public partial class MainWindow : Window
         _cfg = new ThemeConfigData();
         SyncUiFromConfig();
         UpdatePreview();
-        SaveAndApply();
-        TxtStatus.Text = $"已恢复美化包 [{_activePackName}] 默认参数并热生效。";
+        TxtStatus.Text = $"已恢复「{_activePackName}」默认参数。";
     }
 
-    private void BtnApply_Click(object sender, RoutedEventArgs e)
+    private void BtnSave_Click(object sender, RoutedEventArgs e)
     {
+        if (TrySaveAll()) TxtStatus.Text = $"已在本机保存草稿「{_activePackName}」。";
+    }
+
+    private async void BtnExport_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TrySaveAll()) return;
+
+        var dialog = new ExportWindow(CmbPack.Items.Cast<string>(), _activePackName) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        bool includeEntry = dialog.IncludeEntry;
+        if (includeEntry && string.IsNullOrEmpty(_steamDir)) BtnChooseSteam_Click(sender, e);
+        if (includeEntry && string.IsNullOrEmpty(_steamDir)) return;
+        var picker = new OpenFolderDialog { Title = "选择导出位置，制作器将在此新建一个文件夹" };
+        if (picker.ShowDialog(this) != true) return;
+
+        string folder;
+        IsEnabled = false;
+        TxtStatus.Text = "正在打包样式与媒体…";
         try
         {
-            SaveAndApply();
+            var names = dialog.SelectedPacks;
+            string destination = picker.FolderName;
+            folder = await Task.Run(() => PackExporter.Export(_steamDir, _themeRootDir, names, _activePackName, destination, includeEntry));
         }
         catch (Exception ex)
         {
-            TxtStatus.Text = $"保存失败：{ex.Message}";
-        }
-    }
-
-    private void CmbRunMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing) return;
-        if (CmbRunMode.SelectedItem is not ComboBoxItem item || item.Tag is not string targetMode) return;
-        if (string.Equals(_activeMeta.mode, targetMode, StringComparison.OrdinalIgnoreCase)) return;
-
-        if (string.IsNullOrEmpty(_steamDir))
-        {
-            TxtStatus.Text = "未检测到 Steam 安装目录，无法切换模式。";
+            TxtStatus.Text = $"导出失败：{ex.Message}";
+            System.Windows.MessageBox.Show(this, ex.Message, "导出失败", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+        finally { IsEnabled = true; }
 
-        if (targetMode == "html-patch")
-        {
-            SwitchToHtmlPatchMode();
-        }
-        else
-        {
-            SwitchToDllMode();
-        }
+        TxtStatus.Text = includeEntry
+            ? $"已导出含入口的美化包，仅适用于同版本 Steam。位置：{folder}"
+            : $"已导出独立样式包，适用于已有美化入口的 Steam。位置：{folder}";
+        try { Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true }); }
+        catch { /* The full path remains available in the status tooltip. */ }
     }
 
-    private void SwitchToHtmlPatchMode()
-    {
-        string dllPath = Path.Combine(_steamDir, "version.dll");
-        bool restartNeeded = false;
-
-        if (File.Exists(dllPath))
-        {
-            try
-            {
-                File.Delete(dllPath);
-            }
-            catch
-            {
-                var ans = System.Windows.MessageBox.Show(
-                    "切换到「index.html 零DLL补丁模式」需要关闭当前 Steam 以彻底移除 version.dll，随后自动打补丁、生成桌面快捷方式并重启 Steam。\n\n是否立即执行？",
-                    "切换到 index.html 零DLL模式",
-                    System.Windows.MessageBoxButton.YesNo,
-                    System.Windows.MessageBoxImage.Question);
-                if (ans != System.Windows.MessageBoxResult.Yes)
-                {
-                    _isInitializing = true;
-                    CmbRunMode.SelectedIndex = 0;
-                    _isInitializing = false;
-                    return;
-                }
-                ModePatchManager.StopAllSteamProcesses(_steamDir);
-                try { File.Delete(dllPath); } catch { }
-                restartNeeded = true;
-            }
-        }
-
-        _activeMeta.mode = "html-patch";
-        ReadUiIntoConfig();
-        ModePatchManager.WriteStaticBundle(_steamDir, _themeRootDir, _activePackDir, _exeDir, _cfg);
-        var (ok, cl, err) = ModePatchManager.PatchIndexHtml(_steamDir);
-        if (!ok)
-        {
-            TxtStatus.Text = $"写入 index.html 补丁失败：{err}";
-            return;
-        }
-        _activeMeta.patchedClstamp = cl;
-        File.WriteAllText(Path.Combine(_themeRootDir, "active.json"), JsonSerializer.Serialize(_activeMeta, JsonOpts));
-
-        string toolExe = Path.Combine(_themeRootDir, "ConfigTool.exe");
-        if (!File.Exists(toolExe)) toolExe = Environment.ProcessPath ?? toolExe;
-        var (scOk, scPath, scErr) = ModePatchManager.CreateDesktopShortcut(_steamDir, toolExe);
-
-        RefreshModeStatusBanner();
-        if (restartNeeded)
-        {
-            ModePatchManager.LaunchSteam(_steamDir, true);
-        }
-
-        TxtStatus.Text = scOk
-            ? $"已切换为 index.html 零DLL模式！已移除 version.dll 并在桌面生成「Steam (美化版)」快捷方式。"
-            : $"已切换为 index.html 零DLL模式（快捷方式创建失败：{scErr}）。";
-    }
-
-    private void SwitchToDllMode()
-    {
-        string[] dllSources =
-        {
-            Path.Combine(_themeRootDir, "loader", "version.dll"),
-            Path.Combine(Directory.GetParent(_exeDir)?.FullName ?? "", "version.dll"),
-            Path.Combine(_exeDir, "loader", "version.dll")
-        };
-        string srcDll = dllSources.FirstOrDefault(File.Exists) ?? "";
-        if (string.IsNullOrEmpty(srcDll))
-        {
-            TxtStatus.Text = "未找到 version.dll 备份（steam_mh\\loader\\version.dll），请先运行 build.ps1 / install.ps1。";
-            _isInitializing = true;
-            CmbRunMode.SelectedIndex = 1;
-            _isInitializing = false;
-            return;
-        }
-
-        bool steamRunning = Process.GetProcessesByName("steam").Length > 0;
-        bool restartSteam = false;
-        if (steamRunning)
-        {
-            var ans = System.Windows.MessageBox.Show(
-                "切回「DLL 代理模式」需要重启一次 Steam 以加载 version.dll 并还原 index.html。\n\n是否立即自动切换并重启 Steam？",
-                "切换到 DLL 代理模式",
-                System.Windows.MessageBoxButton.YesNo,
-                System.Windows.MessageBoxImage.Question);
-            if (ans != System.Windows.MessageBoxResult.Yes)
-            {
-                _isInitializing = true;
-                CmbRunMode.SelectedIndex = 1;
-                _isInitializing = false;
-                return;
-            }
-            ModePatchManager.StopAllSteamProcesses(_steamDir);
-            restartSteam = true;
-        }
-
-        ModePatchManager.UnpatchIndexHtml(_steamDir);
-        ModePatchManager.DisableCefDebugFile(_steamDir);
-        File.Copy(srcDll, Path.Combine(_steamDir, "version.dll"), true);
-        _activeMeta.mode = "dll";
-        File.WriteAllText(Path.Combine(_themeRootDir, "active.json"), JsonSerializer.Serialize(_activeMeta, JsonOpts));
-        RefreshModeStatusBanner();
-
-        if (restartSteam)
-        {
-            ModePatchManager.LaunchSteam(_steamDir, false);
-        }
-        TxtStatus.Text = "已切回 DLL 代理模式，index.html 已还原为原版！";
-    }
-
-    private void BtnRepatchHtml_Click(object sender, RoutedEventArgs e)
-    {
-        if (string.IsNullOrEmpty(_steamDir)) return;
-        ReadUiIntoConfig();
-        ModePatchManager.WriteStaticBundle(_steamDir, _themeRootDir, _activePackDir, _exeDir, _cfg);
-        var (ok, cl, err) = ModePatchManager.PatchIndexHtml(_steamDir);
-        if (ok)
-        {
-            _activeMeta.patchedClstamp = cl;
-            File.WriteAllText(Path.Combine(_themeRootDir, "active.json"), JsonSerializer.Serialize(_activeMeta, JsonOpts));
-            RefreshModeStatusBanner();
-            TxtStatus.Text = $"已重新应用 index.html 补丁（版本 {cl}）！若 Steam 正在运行，请通过桌面「Steam (美化版)」重启生效。";
-        }
-        else
-        {
-            TxtStatus.Text = $"重新打补丁失败：{err}";
-        }
-    }
-
-    private void BtnCreateShortcut_Click(object sender, RoutedEventArgs e)
-    {
-        if (string.IsNullOrEmpty(_steamDir)) return;
-        string toolExe = Path.Combine(_themeRootDir, "ConfigTool.exe");
-        if (!File.Exists(toolExe)) toolExe = Environment.ProcessPath ?? toolExe;
-        var (ok, path, err) = ModePatchManager.CreateDesktopShortcut(_steamDir, toolExe);
-        TxtStatus.Text = ok
-            ? $"已在桌面生成快捷方式：{path}（带 Steam 更新自动检测提醒）"
-            : $"创建桌面快捷方式失败：{err}";
-    }
-
-    private void BtnDeploySteam_Click(object sender, RoutedEventArgs e)
-    {
-        if (string.IsNullOrEmpty(_steamDir)) return;
-        string? parentDist = Directory.GetParent(_exeDir)?.FullName;
-        string srcDll = parentDist != null ? Path.Combine(parentDist, "version.dll") : "";
-        if (!File.Exists(srcDll))
-        {
-            TxtStatus.Text = "未在上级目录找到 version.dll，请先运行 build.ps1 或 install.ps1。";
-            return;
-        }
-        try
-        {
-            File.Copy(srcDll, Path.Combine(_steamDir, "version.dll"), true);
-            foreach (var f in new[] { "theme.css", "theme_runtime.js", "custom.css" })
-            {
-                string srcF = Path.Combine(_exeDir, f);
-                if (File.Exists(srcF)) File.Copy(srcF, Path.Combine(_themeRootDir, f), true);
-            }
-            SaveAndApply();
-            ResolveSteamDirectories();
-            TxtStatus.Text = "已部署到 Steam 目录！若 Steam 正在运行请重启一次生效。";
-        }
-        catch (Exception ex)
-        {
-            TxtStatus.Text = $"部署失败（若 Steam 正在运行请先关闭）：{ex.Message}";
-        }
-    }
+    private static bool IsEffectSource(string path) => Path.GetExtension(path).ToLowerInvariant() is ".css" or ".js";
 
     private void Window_DragOver(object sender, WpfDragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(WpfDataFormats.FileDrop)
-            ? WpfDragDropEffects.Copy
-            : WpfDragDropEffects.None;
+        // Text dragging and selection inside the code editor stay with WPF.
+        if (e.Data.GetData(WpfDataFormats.FileDrop) is not string[] files) return;
+        bool accept = files.Any(IsEffectSource) || (!_cfg.overridesOnly && files.Any(PackExporter.IsMedia));
+        e.Effects = accept ? WpfDragDropEffects.Copy : WpfDragDropEffects.None;
         e.Handled = true;
     }
 
     private void Window_Drop(object sender, WpfDragEventArgs e)
     {
-        if (e.Data.GetData(WpfDataFormats.FileDrop) is string[] files && files.Length > 0)
+        if (e.Data.GetData(WpfDataFormats.FileDrop) is not string[] files || files.Length == 0) return;
+        e.Handled = true;
+        if (files.Any(IsEffectSource))
         {
-            ImportWallpaperFile(files[0]);
+            SwitchEditor(true);
+            _effects?.AddFiles(files);
         }
+        else if (!_cfg.overridesOnly) ImportWallpaperFile(files[0]);
     }
-
-    private static void CopyDirectoryRecursive(string srcDir, string dstDir)
-    {
-        Directory.CreateDirectory(dstDir);
-        foreach (var f in Directory.GetFiles(srcDir))
-        {
-            File.Copy(f, Path.Combine(dstDir, Path.GetFileName(f)), true);
-        }
-        foreach (var d in Directory.GetDirectories(srcDir))
-        {
-            CopyDirectoryRecursive(d, Path.Combine(dstDir, Path.GetFileName(d)));
-        }
-    }
-
     private static MediaColor ParseColor(string hex, MediaColor fallback)
     {
         try

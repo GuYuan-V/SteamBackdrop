@@ -9,7 +9,7 @@ $dist = Join-Path $root "dist"
 
 if (-not (Test-Path (Join-Path $dist "version.dll"))) {
     Write-Host "dist\version.dll not found, running build.ps1 first..." -ForegroundColor Yellow
-    & (Join-Path $root "build.ps1")
+    & (Join-Path $root "build.ps1") -Legacy
 }
 
 if ([string]::IsNullOrWhiteSpace($SteamDir)) {
@@ -49,11 +49,11 @@ Copy-Item -Path (Join-Path $dist "version.dll") -Destination (Join-Path $SteamDi
 $dstTheme = Join-Path $SteamDir "steam_mh"
 New-Item -ItemType Directory -Force -Path $dstTheme, (Join-Path $dstTheme "backgrounds"), (Join-Path $dstTheme "packs"), (Join-Path $dstTheme "loader") | Out-Null
 
-# Keep a clean copy of version.dll in steam_mh\loader so ConfigTool can switch modes offline anytime
+# Legacy loader files only. The editor runs outside the Steam directory.
 Copy-Item -Path (Join-Path $dist "version.dll") -Destination (Join-Path $dstTheme "loader\version.dll") -Force
 
 # Preserve existing user config.json / custom.css / active.json / packs if already installed
-foreach ($file in @("theme.css", "theme_runtime.js", "static_bootstrap.js", "ConfigTool.exe")) {
+foreach ($file in @("theme.css", "theme_runtime.js", "static_bootstrap.js")) {
     Copy-Item -Path (Join-Path $dist "steam_mh\$file") -Destination (Join-Path $dstTheme $file) -Force
 }
 foreach ($userFile in @("config.json", "custom.css")) {

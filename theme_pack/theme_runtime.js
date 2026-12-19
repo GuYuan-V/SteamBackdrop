@@ -1,6 +1,46 @@
 // SteamBackdrop Resilient DOM Adapter (Zone Mode)
-(function () {
-  if (!document.body) return;
+(function (mount) {
+  if (document.currentScript?.id === 'steam-mh-shared-runtime') {
+    window.__steamMhMount = mount;
+  } else {
+    mount(window);
+  }
+})(function (window) {
+  const document = window.document;
+  // A previous pack's script can finish loading after it has been replaced.
+  if (!document.body || !document.documentElement.classList.contains('smh-enabled')) return;
+  if (document.currentScript?.id === 'steam-mh-runtime' && !document.currentScript.isConnected) return;
+
+  // Author-provided scripts run only inside an opaque-origin visual layer.
+  function syncEffects() {
+    const html = window.__steamMhConfig?.effectsHtml;
+    let frame = document.getElementById('smh-effects');
+    if (!html) {
+      frame?.remove();
+      return;
+    }
+    if (frame && frame.srcdoc === html) return;
+    frame?.remove();
+    frame = document.createElement('iframe');
+    frame.id = 'smh-effects';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.inert = true;
+    frame.tabIndex = -1;
+    frame.referrerPolicy = 'no-referrer';
+    frame.style.cssText = 'color-scheme:normal!important;position:fixed!important;inset:0!important;width:100%!important;height:100%!important;border:0!important;background:transparent!important;pointer-events:none!important;z-index:2147483646!important';
+    frame.srcdoc = html;
+    document.body.appendChild(frame);
+  }
+
+  function releaseVideo(video) {
+    try {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    } catch (_) {}
+    video.remove();
+  }
 
   function ensureBgLayer() {
     var bg = document.getElementById('smh-bg-layer');
@@ -48,8 +88,7 @@
         });
       }
     } else if (existingVideo) {
-      try { existingVideo.pause(); existingVideo.removeAttribute('src'); existingVideo.load(); } catch (e) {}
-      existingVideo.remove();
+      releaseVideo(existingVideo);
     }
   }
 
@@ -188,13 +227,24 @@
     }
   }
 
-  window.__steamMhCleanup = function () {
+  window.__steamMhCleanup = function (next) {
+    window.clearTimeout(timer);
+    window.clearTimeout(firstScan);
+    window.clearTimeout(secondScan);
     if (window.__steamMhObserver) {
       try { window.__steamMhObserver.disconnect(); } catch (e) {}
       window.__steamMhObserver = null;
     }
-    var bg = document.getElementById('smh-bg-layer');
-    if (bg) bg.remove();
+    const previous = window.__steamMhConfig;
+    if (!next || next.effectsHtml !== previous?.effectsHtml) {
+      document.getElementById('smh-effects')?.remove();
+    }
+    if (!next || next.videoUrl !== previous?.videoUrl) {
+      var video = document.getElementById('smh-bg-video');
+      if (video) releaseVideo(video);
+      var bg = document.getElementById('smh-bg-layer');
+      if (bg) bg.remove();
+    }
     var tagged = document.querySelectorAll('[data-smh-surface],[data-smh-whatsnew],[data-smh-checked],[data-smh-accent-text],[data-smh-accent-bg]');
     for (var i = 0; i < tagged.length; i++) {
       tagged[i].removeAttribute('data-smh-surface');
@@ -205,15 +255,21 @@
     }
   };
 
+  syncEffects();
+  if (window.__steamMhConfig?.overridesOnly) {
+    // Keep Steam's own surfaces intact. Only the author's CSS and optional visual layer apply.
+    document.getElementById('smh-bg-layer')?.remove();
+    return;
+  }
   scanSurfaces();
-  setTimeout(scanSurfaces, 400);
-  setTimeout(scanSurfaces, 1200);
+  var firstScan = window.setTimeout(scanSurfaces, 400);
+  var secondScan = window.setTimeout(scanSurfaces, 1200);
 
   if (!window.__steamMhObserver) {
     var timer = null;
-    window.__steamMhObserver = new MutationObserver(function () {
+    window.__steamMhObserver = new window.MutationObserver(function () {
       if (timer) return;
-      timer = setTimeout(function () {
+      timer = window.setTimeout(function () {
         timer = null;
         scanSurfaces();
       }, 240);
@@ -223,4 +279,4 @@
       subtree: true
     });
   }
-})();
+});

@@ -1,0 +1,203 @@
+<UserControl x:Class="SteamMhConfigTool.EffectsEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:wv="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+             Foreground="{StaticResource TextPrimary}" Background="{StaticResource BgWindow}"
+             Loaded="Editor_Loaded" IsVisibleChanged="EditorVisibilityChanged">
+    <UserControl.Resources>
+        <Style TargetType="ScrollBar"/>
+        <Style TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Foreground" Value="#B8C2D2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Row" Padding="{TemplateBinding Padding}" Background="Transparent">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#292F39"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#2A3F44"/>
+                                <Setter Property="Foreground" Value="#7EE0D5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="#AFB8C7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="HeaderBorder" BorderThickness="0,2,0,0" BorderBrush="Transparent" Background="#222630"
+                                Padding="10,4,5,6">
+                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="HeaderBorder" Property="BorderBrush" Value="#39C5BB"/>
+                                <Setter TargetName="HeaderBorder" Property="Background" Value="#14171D"/>
+                                <Setter Property="Foreground" Value="#E6E9EF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Code" TargetType="TextBox">
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="AcceptsTab" Value="True"/>
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Microsoft YaHei UI"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="Background" Value="#14171D"/>
+            <Setter Property="Foreground" Value="#D9E2F1"/>
+            <Setter Property="CaretBrush" Value="#7BE4D6"/>
+            <Setter Property="SelectionBrush" Value="#277A85"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="11,10"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{TemplateBinding Background}">
+                            <ScrollViewer x:Name="PART_ContentHost"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <CheckBox DockPanel.Dock="Right" x:Name="AutoSave" Content="自动保存" VerticalAlignment="Center"
+                      ToolTip="停下输入后保存文件。勾选实时同步后，已保存的修改会发送到 Steam。" Checked="AutoSave_Checked"/>
+            <CheckBox DockPanel.Dock="Right" x:Name="OriginalMode" Content="基于 Steam 原版" VerticalAlignment="Center"
+                      Margin="12,0,16,0" Click="OriginalMode_Click" ToolTip="保留原有外观，暂停壁纸和预设，只加载自定义 CSS 和 JS。"/>
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="BtnCode" Content="代码文件" Style="{StaticResource PrimaryBtn}" Click="Code_Click"/>
+                <Button x:Name="BtnStyles" Content="原版样式" Style="{StaticResource FlatBtn}" Margin="4,0"
+                        Click="BrowseStyles_Click" ToolTip="查看 Steam 的 CSS，勾选或修改需要覆盖的属性"/>
+                <Button x:Name="BtnPaste" Content="粘贴选取样式" Style="{StaticResource FlatBtn}" Click="PasteStyles_Click"
+                        ToolTip="在 Steam 的「美化包 → 选取样式」里点选控件并复制为 CSS，再到这里粘贴"/>
+                <Rectangle Width="1" Fill="#3D4350" Margin="12,5"/>
+                <Button Content="新建 CSS" x:Name="BtnNewCss" Tag=".css" Style="{StaticResource FlatBtn}" Click="New_Click"/>
+                <Button Content="新建 JS" x:Name="BtnNewJs" Tag=".js" Margin="5,0" Style="{StaticResource FlatBtn}" Click="New_Click"/>
+                <Button Content="添加文件…" x:Name="BtnAddFiles" Style="{StaticResource FlatBtn}" Click="AddFiles_Click"
+                        ToolTip="多选已有的 CSS 或 JS 文件，也可以直接拖入窗口。添加的是副本。"/>
+            </StackPanel>
+        </DockPanel>
+        <StackPanel x:Name="NewFileBar" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10" Visibility="Collapsed">
+            <TextBlock Text="文件名    effects/" VerticalAlignment="Center" Foreground="#B8C2D2"/>
+            <TextBox x:Name="NewFileName" Width="215" Margin="3,0,0,0" KeyDown="NewFileName_KeyDown"/>
+            <TextBlock x:Name="Ext" Width="36" VerticalAlignment="Center" Margin="3,0,0,0"/>
+            <Button x:Name="BtnCreateFile" Content="创建" Style="{StaticResource PrimaryBtn}" Click="Create_Click"/>
+            <Button Content="取消" Style="{StaticResource FlatBtn}" Click="Cancel_Click" Margin="6,0,0,0"/>
+        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <TextBlock x:Name="CursorLocation" Foreground="#99A6B9" DockPanel.Dock="Right" Margin="12,0,0,0"/>
+            <TextBlock x:Name="Status" Foreground="#B1BCCB" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                       Text="从「原版样式」选择要修改的属性，或将 CSS、JS 文件拖到这里。"/>
+        </DockPanel>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.47*" MinWidth="510"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*" MinWidth="300"/>
+            </Grid.ColumnDefinitions>
+            <ContentControl x:Name="StyleHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                            Visibility="Collapsed" Focusable="False"/>
+            <Grid x:Name="CodePanel">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="150"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderHairline}" BorderThickness="1">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="效果文件" Padding="10,0" Height="36" VerticalAlignment="Center"
+                                   FontWeight="SemiBold" LineHeight="36" LineStackingStrategy="BlockLineHeight"/>
+                        <StackPanel DockPanel.Dock="Bottom" Margin="7">
+                            <Button Content="打开覆盖文件" Padding="5,5" Style="{StaticResource FlatBtn}" Click="OpenOverrides_Click"
+                                    ToolTip="打开 effects/steam-overrides.css，集中管理对 Steam 原版的修改"/>
+                            <Button Content="添加光点示例" Padding="5,5" Margin="0,6,0,0" Style="{StaticResource FlatBtn}" Click="Example_Click"/>
+                        </StackPanel>
+                        <ListBox x:Name="FileList" Background="Transparent" BorderThickness="0" SelectionChanged="FileList_SelectionChanged"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="1" Background="#14171D" BorderBrush="{StaticResource BorderHairline}" BorderThickness="0,1,1,1">
+                    <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged" KeyboardNavigation.TabNavigation="Cycle">
+                        <TabControl.Template>
+                            <ControlTemplate TargetType="TabControl">
+                                <DockPanel>
+                                    <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                                  Background="{StaticResource BgPanel}" MinHeight="36">
+                                        <StackPanel Orientation="Horizontal" IsItemsHost="True"/>
+                                    </ScrollViewer>
+                                    <ContentPresenter ContentSource="SelectedContent"/>
+                                </DockPanel>
+                            </ControlTemplate>
+                        </TabControl.Template>
+                    </TabControl>
+                </Border>
+            </Grid>
+            <GridSplitter Grid.Column="1" Background="Transparent" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"/>
+            <Border Grid.Column="2" BorderThickness="1" BorderBrush="{StaticResource BorderHairline}" Background="{StaticResource BgPanel}">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Height="42" Margin="10,0">
+                        <ComboBox DockPanel.Dock="Left" x:Name="ViewMode" Width="115" VerticalAlignment="Center"
+                                  SelectionChanged="ViewMode_Changed">
+                            <ComboBoxItem Content="Steam 实机"/>
+                            <ComboBoxItem Content="本地模拟"/>
+                        </ComboBox>
+                        <Button x:Name="BtnRefresh" DockPanel.Dock="Right" Click="Refresh_Click" Content="刷新" Style="{StaticResource FlatBtn}" Padding="8,2" Margin="8,5,0,5"
+                                ToolTip="重新连接预览，重新读取当前的原版样式。不会导入草稿。"/>
+                        <TextBlock x:Name="PreviewState" VerticalAlignment="Center" TextAlignment="Right" Foreground="#7EDBCF"
+                                   Text="启动中…" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="10,0,10,9">
+                        <ComboBox x:Name="PagePicker" DockPanel.Dock="Right" Width="112" Margin="6,0,0,0" MaxDropDownHeight="360"
+                                  SelectionChanged="PagePicker_Changed" ToolTip="切换社区、个人资料等页面。实机模式会请求 Steam 跳转，模拟模式只更新本地示例。">
+                            <ComboBoxItem Content="选择页面"/>
+                        </ComboBox>
+                        <Grid>
+                            <TextBlock x:Name="MockLabel" VerticalAlignment="Center" Text="导航样式示例" Foreground="#ABB8C9"/>
+                            <ComboBox x:Name="Sources" SelectionChanged="Sources_Changed" MaxDropDownHeight="260"
+                                      ToolTip="选择 Steam 主窗口、好友、聊天或设置等已打开的窗口"/>
+                        </Grid>
+                    </DockPanel>
+                    <StackPanel x:Name="LiveFooter" DockPanel.Dock="Bottom" Margin="10,8" Visibility="Collapsed">
+                        <WrapPanel>
+                            <Button x:Name="EnableSync" Content="开启实时同步" Style="{StaticResource FlatBtn}" Padding="7,3"
+                                    Margin="0,0,10,5" Click="EnableSync_Click" ToolTip="确认导入当前草稿并同步到 Steam"/>
+                            <CheckBox x:Name="FriendsMode" Content="美化好友与聊天" IsChecked="True" VerticalAlignment="Center"
+                                      Visibility="Collapsed" Margin="0,0,0,5" Click="FriendsMode_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LiveHint" TextWrapping="Wrap" Foreground="#ABB8C9" LineHeight="20"/>
+                    </StackPanel>
+                    <TextBlock x:Name="MockHint" DockPanel.Dock="Bottom" Margin="12,10" TextWrapping="Wrap" Foreground="#ABB8C9" LineHeight="20">
+                        本地模拟仅显示示例。切到「Steam 实机」查看真实页面。要应用已保存的效果，请开启实时同步。
+                    </TextBlock>
+                    <Grid Background="#121419">
+                        <Grid x:Name="LiveArea" Visibility="Collapsed" SizeChanged="LiveArea_SizeChanged">
+                            <TextBlock x:Name="LivePlaceholder" Foreground="#B7C1CF" TextWrapping="Wrap" Margin="20"
+                                       VerticalAlignment="Center" TextAlignment="Center"/>
+                        </Grid>
+                        <Grid x:Name="MockArea">
+                            <TextBlock x:Name="PreviewUnavailable" Foreground="#B7C1CF" TextWrapping="Wrap" Margin="20" VerticalAlignment="Center"/>
+                            <wv:WebView2 x:Name="Preview" AllowExternalDrop="False" Focusable="False"/>
+                        </Grid>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>
