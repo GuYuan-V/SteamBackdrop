@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using Microsoft.Win32;
 
@@ -12,6 +13,8 @@ public partial class PackInstallerWindow : Window
     private readonly string _workspace;
     private readonly PackageSummary? _summary;
     private string _steamDir;
+    private bool _isInitializing = true;
+    private bool _modeInitialized;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -50,12 +53,57 @@ public partial class PackInstallerWindow : Window
         }
 
         RefreshSteamState();
+        _isInitializing = false;
+    }
+
+    private string SelectedRunModeTag()
+        => (CmbRunMode.SelectedItem as ComboBoxItem)?.Tag as string ?? "static";
+
+    private void UpdateModeDesc()
+    {
+        bool valid = !string.IsNullOrEmpty(_steamDir) && File.Exists(Path.Combine(_steamDir, "steamui", "index.html"));
+        bool steamHasDll = valid && File.Exists(Path.Combine(_steamDir, "version.dll"));
+        string? bundledDll = ModePatchManager.FindBundledVersionDll(_packageDir);
+        string tag = SelectedRunModeTag();
+
+        string state = !valid
+            ? "未定位 Steam 目录"
+            : (steamHasDll ? "当前 Steam：已启用方案 A（version.dll）" : "当前 Steam：方案 B（零 DLL）");
+        if (tag == "dll")
+        {
+            string warn = (!steamHasDll && bundledDll == null)
+                ? "\n注意：当前导出目录缺少 loader\\version.dll，请放入该文件或改选方案 B。"
+                : "";
+            TxtModeDesc.Text = $"{state}  ·  随 Steam 启动与退出、零多余后台软件，可同时美化 store.steampowered.com 与 steamcommunity.com。{warn}";
+        }
+        else
+        {
+            TxtModeDesc.Text = $"{state}  ·  零 DLL 文件，仅美化 Steam 客户端本地界面与全部下拉菜单，社区/商店保持原版深色网页。";
+        }
+    }
+
+    private void CmbRunMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        UpdateModeDesc();
     }
 
     private void RefreshSteamState()
     {
         TxtSteamDir.Text = _steamDir;
         bool valid = !string.IsNullOrEmpty(_steamDir) && File.Exists(Path.Combine(_steamDir, "steamui", "index.html"));
+        bool steamHasDll = valid && File.Exists(Path.Combine(_steamDir, "version.dll"));
+        if (!_modeInitialized)
+        {
+            bool prev = _isInitializing;
+            _isInitializing = true;
+            bool preferDll = steamHasDll || ModePatchManager.FindBundledVersionDll(_packageDir) != null;
+            CmbRunMode.SelectedIndex = preferDll ? 0 : 1;
+            _isInitializing = prev;
+            _modeInitialized = true;
+        }
+        UpdateModeDesc();
+
         if (!valid)
         {
             TxtSteamState.Text = @"未找到有效的 Steam 目录，请点击「浏览…」选择包含 steamui\index.html 的目录。";
@@ -101,22 +149,52 @@ public partial class PackInstallerWindow : Window
             if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html"))) return;
         }
 
+        bool enableDll = SelectedRunModeTag() == "dll";
+        string? bundledDll = ModePatchManager.FindBundledVersionDll(_packageDir);
+        bool steamHasDll = File.Exists(Path.Combine(_steamDir, "version.dll"));
+        if (enableDll && bundledDll == null && !steamHasDll)
+        {
+            TxtStatus.Text = @"当前目录缺少 loader\version.dll，无法启用方案 A；请补齐该文件或改选方案 B。";
+            System.Windows.MessageBox.Show(this, TxtStatus.Text, "缺少 version.dll",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        string modeSummary = enableDll
+            ? "方案 A：version.dll 模式（完整，含社区与商店）"
+            : "方案 B：零 DLL 补丁模式（仅客户端与下拉菜单）";
         bool installEntry = !ModePatchManager.HasEntry(_steamDir);
         string entryNote = installEntry
             ? @"当前未安装美化入口，将备份并修改 steamui\index.html 添加加载标签。"
             : @"已有美化入口，仅更新 steamui\steam_mh_static，不改动 Steam 原文件。";
         if (System.Windows.MessageBox.Show(this,
             $"将以下美化包导入 {_steamDir}：\n{string.Join("、", _summary.PackNames)}\n\n" +
+            $"安装模式：{modeSummary}\n" +
             "同名主题更新，其他已安装主题全部保留。\n" + entryNote + "\n\n继续吗？",
             "一键导入 Steam", MessageBoxButton.YesNo,
             installEntry ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.Yes) != MessageBoxResult.Yes)
             return;
 
-        BtnInstall.IsEnabled = BtnUninstall.IsEnabled = BtnShortcut.IsEnabled = false;
+        BtnInstall.IsEnabled = BtnUninstall.IsEnabled = BtnShortcut.IsEnabled = CmbRunMode.IsEnabled = false;
         TxtStatus.Text = "正在导入美化包…";
         try
         {
             var result = await Task.Run(() => PackInstaller.InstallFromFolder(_packageDir, _steamDir, _workspace));
+            string modeNote;
+            bool modeNeedsRestart = false;
+            try
+            {
+                var modeResult = await Task.Run(() =>
+                    ModePatchManager.ApplyRunMode(_steamDir, _workspace, enableDll, bundledDll));
+                modeNote = modeResult.Note;
+                modeNeedsRestart = modeResult.NeedsRestart;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                modeNote = $"美化包已导入，但切换模式失败（若 Steam 正在运行请完全退出后重试）：{ex.Message}";
+                modeNeedsRestart = true;
+            }
+
             string shortcutMsg = "";
             if (ChkShortcut.IsChecked == true && File.Exists(Path.Combine(_steamDir, "steam.exe")))
             {
@@ -128,9 +206,9 @@ public partial class PackInstallerWindow : Window
                 catch { shortcutMsg = "  ·  快捷方式创建失败（可手动点击按钮重试）"; }
             }
 
-            TxtStatus.Text = result.LoaderChanged
-                ? $"导入完成（{string.Join("、", result.InstalledNames)}）{shortcutMsg}。请完全退出并重开一次 Steam 生效。"
-                : $"导入完成（{string.Join("、", result.InstalledNames)}）{shortcutMsg}。Steam 正在运行时约 1 秒内热生效。";
+            TxtStatus.Text = (result.LoaderChanged || modeNeedsRestart)
+                ? $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg}。请完全退出并重开一次 Steam 生效。"
+                : $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg}。Steam 正在运行时约 1 秒内热生效。";
             RefreshSteamState();
         }
         catch (Exception ex)
@@ -141,6 +219,7 @@ public partial class PackInstallerWindow : Window
         finally
         {
             BtnInstall.IsEnabled = _summary != null;
+            CmbRunMode.IsEnabled = true;
             RefreshSteamState();
         }
     }

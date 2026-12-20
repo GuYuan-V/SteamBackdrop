@@ -45,7 +45,8 @@ public static class PackExporter
     }
 
     public static string Export(string steamDir, string root, string[] names, string defaultPack, string destination,
-        bool includeEntry = false, bool includeInstaller = false, string? installerSourcePath = null)
+        bool includeEntry = false, bool includeInstaller = false, string? installerSourcePath = null,
+        string? versionDllSourcePath = null, bool includeGuide = false)
     {
         if (!names.Contains(defaultPack) || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
             throw new ArgumentException("请勾选默认美化包，并确保包名不重复。");
@@ -84,13 +85,86 @@ public static class PackExporter
         File.WriteAllText(Path.Combine(assets, "revision.json"), JsonSerializer.Serialize(new { rev }));
         // Write the entry point last, so a failed copy cannot yield a usable-looking patch.
         if (includeEntry) File.WriteAllText(Path.Combine(ui, "index.html"), html);
+        bool hasDll = false;
         if (includeInstaller)
         {
             string? src = installerSourcePath ?? Environment.ProcessPath;
             if (!string.IsNullOrEmpty(src) && File.Exists(src))
                 File.Copy(src, Path.Combine(folder, "美化包安装器.exe"), overwrite: true);
+            string? dll = versionDllSourcePath ?? ModePatchManager.FindBundledVersionDll();
+            if (!string.IsNullOrEmpty(dll) && File.Exists(dll))
+            {
+                string loaderDir = Path.Combine(folder, "loader");
+                Directory.CreateDirectory(loaderDir);
+                File.Copy(dll, Path.Combine(loaderDir, "version.dll"), overwrite: true);
+                hasDll = true;
+            }
+        }
+        if (includeGuide || includeInstaller)
+        {
+            File.WriteAllText(Path.Combine(folder, "安装说明.txt"),
+                BuildInstallGuide(names, defaultPack, includeEntry, includeInstaller, hasDll, version),
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         }
         return folder;
+    }
+
+    public static string BuildInstallGuide(string[] names, string defaultPack, bool includeEntry,
+        bool includeInstaller, bool hasDll, string version)
+    {
+        string packList = string.Join("、", names.Select(n => n == defaultPack ? $"{n}（默认）" : n));
+        string clNote = includeEntry && !string.IsNullOrEmpty(version)
+            ? $"（本包附带 steamui\\index.html，仅适用于 CL{version} 同版本 Steam）"
+            : "（本包为独立样式包，不含 steamui\\index.html，手动覆盖前需 Steam 已有美化入口）";
+        string autoSection = includeInstaller
+            ? $"""
+              【方式一：一键自动安装（推荐）】
+              1. 双击本目录下的「美化包安装器.exe」。
+              2. 确认目标 Steam 目录（若未自动识别，点「浏览…」选择包含 steam.exe 的目录）。
+              3. 在「安装模式」中选择：
+                 - 方案 A：version.dll 模式（完整，含社区与商店）—— 随 Steam 启动与退出、零多余后台软件，可同时美化 store.steampowered.com 与 steamcommunity.com{(hasDll ? "（本包已内置 loader\\version.dll）" : "（需自备 loader\\version.dll）")}。
+                 - 方案 B：零 DLL 补丁模式（仅客户端与下拉菜单）—— 零 DLL 文件，商店/社区网页保持 Steam 原版深色。
+              4. 保持勾选「导入后自动创建桌面 Steam (美化版) 快捷方式（-noverifyfiles）」。
+              5. 点击「一键导入 Steam」—— 自动合并到现有美化清单，同名主题更新，其他已安装主题全部保留！
+              6. 首次安装、升级加载器或切换方案 A/B 后，完全退出并从桌面「Steam (美化版)」重开一次 Steam 即可生效。
+
+              """
+            : "";
+        string dllManualStep = hasDll
+            ? "3. （可选，启用方案 A 商店与社区网页美化）将本目录下的 loader\\version.dll 复制到 Steam 根目录（与 steam.exe 同级）。若想保持零 DLL（方案 B），跳过此步即可。"
+            : "3. （可选，启用方案 A 商店与社区网页美化）从发布页下载 version.dll 放到 Steam 根目录（与 steam.exe 同级）。若想保持零 DLL（方案 B），跳过此步即可。";
+        string entryManualStep = includeEntry
+            ? $"2. 将本目录下的 steamui 文件夹复制到 Steam 根目录（与 steam.exe 同级），合并目录并替换同名文件（含 index.html，仅限 CL{version} 同版本客户端）。"
+            : "2. 将本目录下的 steamui 文件夹复制到 Steam 根目录（与 steam.exe 同级），合并目录并替换同名文件。\n   ※ 注意：手动复制会替换 Steam 现有的美化包清单（bundle.json），仅保留本包内的主题；如需叠加保留旧主题，请使用「美化包安装器.exe」或 SteamBackdrop 的「快速导入 Steam」。";
+
+        return $"""
+            SteamBackdrop 美化包安装说明
+            ================================
+            包含主题：{packList}
+            包格式：{clNote}
+
+            {autoSection}【方式二：纯手动安装教程】
+            1. 完全退出 Steam（右键右下角系统托盘 Steam 图标 → 退出 Steam），并提前备份原有的 steamui\index.html 与 steamui\steam_mh_static\（若有）。
+            {entryManualStep}
+            {dllManualStep}
+            4. 防止 Steam 启动校验覆盖美化入口：
+               右键桌面 Steam 快捷方式 → 属性 → 在「目标」路径末尾加一个空格和 -noverifyfiles
+               示例："C:\Program Files (x86)\Steam\steam.exe" -noverifyfiles
+               （也可直接运行「美化包安装器.exe」点「创建桌面快捷方式」自动生成。）
+            5. 启动 Steam，在主窗口顶部中央点击「美化包」下拉栏，即可随时切换主题或点「恢复原版」。
+
+            【卸载方法】
+            - 临时停用：在 Steam 主窗口顶部「美化包」菜单点击「恢复原版」。
+            - 彻底卸载：打开「美化包安装器.exe」或 SteamBackdrop 主程序，点击「卸载美化…」；
+              - 卸载选中主题：仅移除指定主题并保留其他主题及共享素材；
+              - 卸载全部美化：需先完全退出 Steam，自动剥离 index.html 加载标签并归档静态文件到 %LOCALAPPDATA%\SteamBackdrop\backups\。
+              - 若之前启用了方案 A，也可在安装器中改选方案 B 或手动删除 Steam 根目录下的 version.dll。
+
+            【常见问题】
+            - Steam 更新后美化失效：Steam 大版本更新可能恢复 steamui\index.html；请使用 -noverifyfiles 快捷方式启动，或在更新后重新运行一次「美化包安装器.exe」导入。
+            - 商店/社区网页仍是深色：零 DLL 模式（方案 B）受浏览器同源限制无法注入网页正文；切换到方案 A（version.dll）并完全重启一次 Steam 即可。
+            - 为什么不要把 version.dll 放在安装器同目录：本包将其放在 loader\version.dll，避免 Windows 加载到安装器自身；请勿随意移到美化包安装器.exe 旁边。
+            """;
     }
 
     internal static JsonObject BuildPack(string root, string name, Func<string, string> mediaName, ThemeConfigData? cfg = null)

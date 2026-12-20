@@ -886,7 +886,7 @@ public partial class MainWindow : Window
         {
             var names = dialog.SelectedPacks;
             string destination = picker.FolderName;
-            folder = await Task.Run(() => PackExporter.Export(_steamDir, _themeRootDir, names, _activePackName, destination, includeEntry, includeInstaller));
+            folder = await Task.Run(() => PackExporter.Export(_steamDir, _themeRootDir, names, _activePackName, destination, includeEntry, includeInstaller, includeGuide: true));
         }
         catch (Exception ex)
         {

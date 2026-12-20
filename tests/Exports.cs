@@ -616,12 +616,29 @@ class Exports
         string shortcutPath = ModePatchManager.CreateDesktopShortcut(steam, Path.Combine(temp, "Steam (美化版).lnk"));
         Check(File.Exists(shortcutPath) && new FileInfo(shortcutPath).Length > 0, "Desktop shortcut should be created");
 
-        // Bundled installer EXE + merge installation preserving existing packs.
+        // Bundled installer EXE + loader/version.dll + manual guide + merge installation.
         string fakeExe = Path.Combine(temp, "stub-installer.exe");
+        string fakeDll = Path.Combine(temp, "stub-version.dll");
         File.WriteAllText(fakeExe, "MZ-stub");
+        File.WriteAllText(fakeDll, "DLL-stub");
         string withInstaller = PackExporter.Export("", root, [primary], primary, temp,
-            includeEntry: false, includeInstaller: true, installerSourcePath: fakeExe);
+            includeEntry: false, includeInstaller: true, installerSourcePath: fakeExe,
+            versionDllSourcePath: fakeDll, includeGuide: true);
         Check(File.Exists(Path.Combine(withInstaller, "美化包安装器.exe")), "Exported pack must include 美化包安装器.exe");
+        Check(File.Exists(Path.Combine(withInstaller, "loader", "version.dll")) &&
+            !File.Exists(Path.Combine(withInstaller, "version.dll")),
+            "Exported pack must place version.dll inside loader\\ and never in root");
+        string guidePath = Path.Combine(withInstaller, "安装说明.txt");
+        Check(File.Exists(guidePath), "Exported pack must include 安装说明.txt");
+        string guideText = File.ReadAllText(guidePath);
+        Check(guideText.Contains("-noverifyfiles") && guideText.Contains(@"loader\version.dll") && guideText.Contains("纯手动安装教程"),
+            "Guide must document manual steps, loader\\version.dll, and -noverifyfiles");
+        string guideOnly = PackExporter.Export("", root, [primary], primary, temp,
+            includeEntry: false, includeInstaller: false, includeGuide: true);
+        Check(File.Exists(Path.Combine(guideOnly, "安装说明.txt")) &&
+            !File.Exists(Path.Combine(guideOnly, "美化包安装器.exe")),
+            "Guide-only export must include 安装说明.txt without installer EXE");
+
         string mergeTarget = Path.Combine(temp, "MergeSteam");
         Directory.CreateDirectory(Path.Combine(mergeTarget, "steamui"));
         File.WriteAllText(Path.Combine(mergeTarget, "steamui", "index.html"), template);
@@ -640,6 +657,20 @@ class Exports
         }
         Check(Directory.GetFiles(Path.Combine(mergeTarget, "steamui", "steam_mh_static", "media"), "live-*.svg").Length >= 1,
             "Installer must copy referenced media into Steam");
+
+        string modeBackups = Path.Combine(temp, "ModeBackups");
+        var enableA = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: true,
+            ModePatchManager.FindBundledVersionDll(withInstaller));
+        Check(enableA.Changed && enableA.NeedsRestart && File.Exists(Path.Combine(mergeTarget, "version.dll")),
+            "ApplyRunMode must enable 方案 A by copying loader\\version.dll");
+        var repeatA = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: true,
+            ModePatchManager.FindBundledVersionDll(withInstaller));
+        Check(!repeatA.Changed && !repeatA.NeedsRestart,
+            "Re-applying identical 方案 A version.dll should be a no-op");
+        var switchB = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: false);
+        Check(switchB.Changed && switchB.NeedsRestart && !File.Exists(Path.Combine(mergeTarget, "version.dll")) &&
+            Directory.GetFiles(Path.Combine(modeBackups, "backups"), "version.dll-*.bak").Length == 1,
+            "Switching to 方案 B must back up and remove version.dll");
 
         // Offline tests for online updater parsing and SHA-256 verification.
         Check(AppUpdater.ParseVersion("v0.2.1") == new Version(0, 2, 1), "Parse v-prefixed version");

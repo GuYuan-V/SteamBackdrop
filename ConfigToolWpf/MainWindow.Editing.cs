@@ -185,18 +185,6 @@ public partial class MainWindow
         TxtModeDesc.Text = ModeDescription(SelectedRunModeTag(), dllInstalled);
     }
 
-    private static string? FindBundledVersionDll()
-    {
-        string baseDir = AppContext.BaseDirectory;
-        string[] candidates = [
-            Path.Combine(baseDir, "version.dll"),
-            Path.Combine(baseDir, "loader", "version.dll"),
-            Path.Combine(baseDir, "steam_mh", "loader", "version.dll"),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "loader", "version.dll"))
-        ];
-        return candidates.FirstOrDefault(File.Exists);
-    }
-
     private void BtnApplyMode_Click(object sender, RoutedEventArgs e)
     {
         if (_sync != null || _publishing) return;
@@ -212,7 +200,7 @@ public partial class MainWindow
         {
             if (tag == "dll")
             {
-                string? srcDll = FindBundledVersionDll();
+                string? srcDll = ModePatchManager.FindBundledVersionDll();
                 if (srcDll == null)
                 {
                     TxtStatus.Text = "未找到自带的 version.dll，请先运行 build.ps1 编译或将其放到程序同目录。";
