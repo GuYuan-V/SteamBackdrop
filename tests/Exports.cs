@@ -641,6 +641,35 @@ class Exports
         Check(Directory.GetFiles(Path.Combine(mergeTarget, "steamui", "steam_mh_static", "media"), "live-*.svg").Length >= 1,
             "Installer must copy referenced media into Steam");
 
+        // Offline tests for online updater parsing and SHA-256 verification.
+        Check(AppUpdater.ParseVersion("v0.2.1") == new Version(0, 2, 1), "Parse v-prefixed version");
+        Check(AppUpdater.ParseVersion("0.3.0-beta.1") == new Version(0, 3, 0), "Parse prerelease version");
+        Check(AppUpdater.ParseVersion("bad-tag") == null, "Reject invalid version");
+        const string sampleRelease = """
+            {
+              "tag_name": "v0.3.0",
+              "html_url": "https://github.com/GuYuan-V/SteamBackdrop/releases/tag/v0.3.0",
+              "body": "Test notes",
+              "assets": [
+                { "name": "SteamBackdrop-0.3.0-Setup-x64.exe", "browser_download_url": "https://example.com/setup.exe", "size": 12345 },
+                { "name": "SteamBackdrop-0.3.0-Setup-x64.exe.sha256", "browser_download_url": "https://example.com/setup.exe.sha256", "size": 80 }
+              ]
+            }
+            """;
+        var parsedRel = AppUpdater.ParseReleaseJson(sampleRelease);
+        Check(parsedRel.Version == new Version(0, 3, 0) &&
+            parsedRel.InstallerName == "SteamBackdrop-0.3.0-Setup-x64.exe" &&
+            parsedRel.Sha256Url == "https://example.com/setup.exe.sha256" &&
+            parsedRel.InstallerSize == 12345, "Parse release JSON assets");
+        string shaTestFile = Path.Combine(temp, "verify.bin");
+        File.WriteAllText(shaTestFile, "hello");
+        string goodHash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        AppUpdater.VerifySha256(shaTestFile, $"{goodHash}  verify.bin");
+        bool mismatchRejected = false;
+        try { AppUpdater.VerifySha256(shaTestFile, new string('0', 64) + "  verify.bin"); }
+        catch (InvalidDataException) { mismatchRejected = true; }
+        Check(mismatchRejected, "SHA-256 mismatch must throw");
+
         Console.WriteLine("PASS: " + temp);
     }
 }

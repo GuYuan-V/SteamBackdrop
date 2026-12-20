@@ -91,6 +91,7 @@ public partial class MainWindow : Window
         RefreshTemplateStatus();
         RefreshModeStatus();
         _editTimer.Tick += EditTimer_Tick;
+        Loaded += async (_, _) => await CheckForUpdatesAsync(silent: true);
         bool closingAfterSync = false;
         Closing += async (_, e) =>
         {

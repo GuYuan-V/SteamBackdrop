@@ -75,6 +75,10 @@
                     <Button x:Name="BtnEffects" Content="效果编辑器" Style="{StaticResource FlatBtn}"
                             Click="BtnEffects_Click" Padding="13,4" Margin="4,0,14,0"
                             ToolTip="查看 Steam 原版样式，编辑 CSS 和 JS，预览效果"/>
+                    <Button DockPanel.Dock="Right" x:Name="BtnCheckUpdate" Content="检查更新" Style="{StaticResource FlatBtn}"
+                            Padding="10,4" Margin="10,0,0,0"
+                            ToolTip="检查 GitHub Releases 最新版本并支持一键在线更新"
+                            Click="BtnCheckUpdate_Click"/>
                     <TextBlock x:Name="TxtSteamTarget" Text="正在读取页面模板…" VerticalAlignment="Center"
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                FontSize="12" Foreground="#A8B4C6" TextTrimming="CharacterEllipsis"/>

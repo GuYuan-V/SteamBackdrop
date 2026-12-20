@@ -11,6 +11,8 @@ public partial class MainWindow
     private EffectsEditor? _effects;
     private SteamImport? _sync;
     private bool _publishing;
+    private bool _updating;
+    private ReleaseInfo? _availableUpdate;
     private string _syncedState = "";
     private string _previewState = "";
     private DateTime? _restartForClient;
@@ -23,6 +25,7 @@ public partial class MainWindow
         BtnSteamFolder.IsEnabled = editable;
         BtnUninstall.IsEnabled = BtnImport.IsEnabled = editable;
         BtnDeletePack.IsEnabled = CmbRunMode.IsEnabled = BtnApplyMode.IsEnabled = BtnCreateShortcut.IsEnabled = editable;
+        BtnCheckUpdate.IsEnabled = editable && !_updating;
         ChkSync.IsEnabled = BtnExport.IsEnabled = !_publishing;
         ChkSync.IsChecked = _sync != null;
         _effects?.SetSyncStatus(_sync != null, _restartForClient != null, _publishing);
@@ -278,6 +281,91 @@ public partial class MainWindow
         catch (Exception ex)
         {
             TxtStatus.Text = $"创建桌面快捷方式失败：{ex.Message}";
+        }
+    }
+
+    private async void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updating || _publishing || _sync != null) return;
+        await CheckForUpdatesAsync(silent: false);
+    }
+
+    private async Task CheckForUpdatesAsync(bool silent)
+    {
+        if (_updating) return;
+        _updating = true;
+        UpdateEditingControls();
+        if (!silent) TxtStatus.Text = "正在检查更新…";
+
+        try
+        {
+            var res = _availableUpdate != null && !silent
+                ? new UpdateCheckResult(AppUpdater.CurrentVersion(), _availableUpdate, _availableUpdate.Version > AppUpdater.CurrentVersion())
+                : await AppUpdater.CheckAsync();
+
+            if (!res.HasUpdate || res.Latest == null)
+            {
+                _availableUpdate = null;
+                BtnCheckUpdate.Content = "检查更新";
+                BtnCheckUpdate.Style = (Style)FindResource("FlatBtn");
+                if (!silent)
+                {
+                    TxtStatus.Text = $"当前已是最新版本 v{res.CurrentVersion.ToString(3)}。";
+                    System.Windows.MessageBox.Show(this, TxtStatus.Text, "检查更新",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                return;
+            }
+
+            var latest = res.Latest;
+            _availableUpdate = latest;
+            BtnCheckUpdate.Content = $"有新版 v{latest.Version.ToString(3)}";
+            BtnCheckUpdate.Style = (Style)FindResource("PrimaryBtn");
+            TxtStatus.Text = $"发现新版本 v{latest.Version.ToString(3)}（当前 v{res.CurrentVersion.ToString(3)}），点击右上「有新版」可在线更新。";
+            if (silent) return;
+
+            string notes = string.IsNullOrWhiteSpace(latest.Notes) ? "（详见 GitHub Releases 页面）" : latest.Notes.Trim();
+            if (notes.Length > 700) notes = notes[..700] + "\n…";
+            var answer = System.Windows.MessageBox.Show(this,
+                $"发现新版本：v{latest.Version.ToString(3)}（当前 v{res.CurrentVersion.ToString(3)}）\n\n" +
+                $"{notes}\n\n" +
+                "是否立即下载安装包、校验 SHA-256 并启动升级？（草稿和已导入美化包会保留）",
+                "发现新版本", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
+            if (answer != MessageBoxResult.Yes) return;
+
+            if (!TrySaveAll()) return;
+            TxtStatus.Text = $"正在下载 v{latest.Version.ToString(3)}…";
+            var progress = new Progress<double>(pct =>
+                Dispatcher.InvokeAsync(() => TxtStatus.Text = $"正在下载 v{latest.Version.ToString(3)}… {pct:0}%"));
+            string downloadDir = Path.Combine(_themeRootDir, "updates");
+            string installerPath = await AppUpdater.DownloadAndVerifyAsync(latest, downloadDir, progress);
+            TxtStatus.Text = $"下载并校验完成，正在启动安装程序…";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(installerPath) { UseShellExecute = true });
+            _updating = false;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+            {
+                TxtStatus.Text = $"检查/下载更新失败：{ex.Message}";
+                if (System.Windows.MessageBox.Show(this,
+                    $"在线更新失败：{ex.Message}\n\n是否打开 GitHub Releases 页面手动下载？",
+                    "更新失败", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                {
+                    try
+                    {
+                        string url = _availableUpdate?.ReleaseUrl ?? AppUpdater.LatestReleasePageUrl;
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                    }
+                    catch { }
+                }
+            }
+        }
+        finally
+        {
+            _updating = false;
+            UpdateEditingControls();
         }
     }
 
