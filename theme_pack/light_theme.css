@@ -1,0 +1,821 @@
+/* ============================================================
+ * 亮色主题 — 独立自包含主题包 (兼容原版 SteamBackdrop v0.1.0)
+ * 覆盖客户端主界面、侧栏、顶底栏、好友、聊天、设置、弹窗与全部下拉/右键菜单
+ * 启用 version.dll 模式时同时覆盖 store.steampowered.com 与 steamcommunity.com
+ * ============================================================ */
+
+html.smh-enabled {
+  color-scheme: light;
+  --main-text-color: #182230;
+  --main-light-blue-background: var(--smh-accent);
+  --gpColor-Blue: var(--smh-accent);
+  --gpColor-BlueHi: var(--smh-accent-hover);
+  --gpSystemAccent: var(--smh-accent);
+  --gpBackground-DarkSoft: rgba(255, 255, 255, 0.90);
+  --gpBackground-DarkMedium: rgba(244, 247, 251, 0.94);
+  --gpBackground-DarkHard: rgba(236, 242, 249, 0.96);
+}
+
+html.smh-enabled,
+html.smh-enabled body,
+html.smh-enabled button,
+html.smh-enabled input,
+html.smh-enabled select,
+html.smh-enabled textarea {
+  font-family: var(--smh-font-family) !important;
+}
+
+html.smh-enabled.smh-main,
+html.smh-enabled.smh-main body,
+html.smh-enabled.smh-friends,
+html.smh-enabled.smh-friends body,
+html.smh-enabled.smh-chat,
+html.smh-enabled.smh-chat body,
+html.smh-enabled.smh-login,
+html.smh-enabled.smh-login body,
+html.smh-enabled.smh-settings,
+html.smh-enabled.smh-settings body,
+html.smh-enabled.smh-overlay,
+html.smh-enabled.smh-overlay body {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  color: #182230;
+}
+
+/* 亮色壁纸层与柔白遮罩 */
+#smh-bg-layer {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 0 !important;
+  pointer-events: none !important;
+  background-size: cover !important;
+  background-position: var(--smh-bg-position, center center) !important;
+  background-repeat: no-repeat !important;
+  background-color: #edf3fa !important;
+  transition: background-image 0.3s ease, background-position 0.25s ease;
+}
+
+html.smh-enabled.smh-main #smh-bg-layer     { background-image: var(--smh-bg-main) !important; }
+html.smh-enabled.smh-friends #smh-bg-layer  { background-image: var(--smh-bg-friends) !important; }
+html.smh-enabled.smh-chat #smh-bg-layer     { background-image: var(--smh-bg-chat) !important; }
+html.smh-enabled.smh-login #smh-bg-layer    { background-image: var(--smh-bg-login) !important; }
+html.smh-enabled.smh-settings #smh-bg-layer { background-image: var(--smh-bg-settings) !important; }
+html.smh-enabled.smh-overlay #smh-bg-layer  { background-image: var(--smh-bg-overlay) !important; }
+
+#smh-bg-video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  object-position: var(--smh-bg-position, center center) !important;
+  pointer-events: none !important;
+  z-index: 0 !important;
+}
+
+#smh-bg-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgba(255, 255, 255, var(--smh-global-alpha));
+  pointer-events: none;
+}
+
+html.smh-enabled body > *:not(#smh-bg-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 保留 Steam 透明拖拽覆盖层清晰（防止好友用户名模糊） */
+html.smh-enabled .title-area,
+html.smh-enabled .TitleBar.title-area,
+html.smh-enabled .title-area-highlight,
+html.smh-enabled .chatTitleBar {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* ============================================================
+ * 分区浅色表面（主内容、左侧列表、顶底栏、动态栏）
+ * ============================================================ */
+html.smh-enabled [data-smh-surface="clear"] {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html.smh-enabled.smh-transparent-sidebar [data-smh-surface="sidebar"] {
+  background-color: rgba(246, 249, 253, var(--smh-sidebar-alpha, 0.88)) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(125%) !important;
+  -webkit-backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(125%) !important;
+  border-right: 1px solid rgba(15, 23, 42, 0.10) !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled [data-smh-surface="maincontent"] {
+  background-color: rgba(252, 253, 255, var(--smh-maincontent-alpha, 0.86)) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(120%) !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled [data-smh-surface="glass"],
+html.smh-enabled .TitleBar:not(.title-area):not(.chatTitleBar),
+html.smh-enabled .friendListHeaderContainer {
+  background: rgba(240, 245, 251, 0.92) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(120%) !important;
+  border-color: rgba(15, 23, 42, 0.10) !important;
+  color: #182230 !important;
+}
+
+/* 浅色表面内的文字与图标统一改为深色 */
+html.smh-enabled [data-smh-surface="sidebar"] div:not([data-smh-accent-text="1"]):not([data-smh-accent-bg="1"]),
+html.smh-enabled [data-smh-surface="sidebar"] span:not([data-smh-accent-text="1"]):not([data-smh-accent-bg="1"]),
+html.smh-enabled [data-smh-surface="sidebar"] a:not([data-smh-accent-text="1"]),
+html.smh-enabled [data-smh-surface="glass"] div:not([data-smh-accent-text="1"]):not([data-smh-accent-bg="1"]),
+html.smh-enabled [data-smh-surface="glass"] span:not([data-smh-accent-text="1"]):not([data-smh-accent-bg="1"]),
+html.smh-enabled [data-smh-surface="glass"] a:not([data-smh-accent-text="1"]),
+html.smh-enabled [data-smh-surface="maincontent"] h1,
+html.smh-enabled [data-smh-surface="maincontent"] h2,
+html.smh-enabled [data-smh-surface="maincontent"] h3,
+html.smh-enabled [data-smh-surface="maincontent"] p,
+html.smh-enabled [data-smh-surface="maincontent"] label,
+html.smh-enabled [data-smh-surface="maincontent"] div:not([data-smh-accent-text="1"]):not([data-smh-accent-bg="1"]):not(.DialogButton.Primary),
+html.smh-enabled [data-smh-surface="maincontent"] span:not([data-smh-accent-text="1"]):not([data-smh-accent-bg="1"]),
+html.smh-enabled [data-smh-surface="maincontent"] a:not([data-smh-accent-text="1"]) {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+/* 新情报速递游戏标签胶囊、+ 添加新陈列架、顶栏下黑条、侧栏分类条与筛选按钮 */
+html.smh-enabled .MT95s3XfSEU-,
+html.smh-enabled .txLryFC2Jig- [role="button"].Focusable {
+  background: #e6eef7 !important;
+  border: 1px solid #cfd9e6 !important;
+  border-radius: 5px !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled .p0oatbGjOv4- {
+  opacity: 0.85 !important;
+  color: #334155 !important;
+}
+
+html.smh-enabled ._1vRnipgcEJM- {
+  background: #e6eef7 !important;
+  border-bottom: 1px solid #d0dae6 !important;
+}
+
+html.smh-enabled .MSDmMwRUhl8-,
+html.smh-enabled .mffx6wf2yj0- {
+  background-image: linear-gradient(90deg, rgba(203, 213, 225, 0.72) 45%, rgba(203, 213, 225, 0) 100%) !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled .RcfQhG7l5pc-,
+html.smh-enabled .jMO7czlJARs- {
+  background: #ffffff !important;
+  border: 1px solid #cfd9e6 !important;
+  border-radius: 6px !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled .RcfQhG7l5pc-:hover,
+html.smh-enabled .jMO7czlJARs-:hover {
+  background: #e8f0fa !important;
+  border-color: #b7c8dd !important;
+}
+
+html.smh-enabled [data-smh-surface="sidebar"] svg,
+html.smh-enabled [data-smh-surface="glass"] svg {
+  color: #334155;
+}
+
+/* 左侧栏常见按钮/筛选框/搜索框（浅色卡片） */
+html.smh-enabled [data-smh-surface="sidebar"] a,
+html.smh-enabled .DialogDropDown,
+html.smh-enabled .DialogButton:not(.Primary),
+html.smh-enabled .DialogButtonTall:not(.Primary) {
+  background: #ffffff !important;
+  background-image: none !important;
+  color: #182230 !important;
+  border: 1px solid #cfd9e6 !important;
+  border-radius: 6px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+}
+
+html.smh-enabled [data-smh-surface="sidebar"] a:hover,
+html.smh-enabled .DialogDropDown:hover,
+html.smh-enabled .DialogButton:not(.Primary):hover,
+html.smh-enabled .DialogButtonTall:not(.Primary):hover {
+  background: #e8f0fa !important;
+  border-color: #b7c8dd !important;
+  color: #0f172a !important;
+}
+
+html.smh-enabled .DialogButton.Primary {
+  background: #0969da !important;
+  color: #ffffff !important;
+  border: 1px solid #0969da !important;
+  border-radius: 6px !important;
+}
+
+html.smh-enabled .DialogButton.Primary:hover {
+  background: #0759bd !important;
+}
+
+/* 左侧列表行悬停 */
+html.smh-enabled [data-smh-surface="sidebar"] .ReactVirtualized__Grid__innerScrollContainer > div > div:hover {
+  background: rgba(9, 105, 218, 0.10) !important;
+  border-radius: 5px;
+}
+
+/* ============================================================
+ * 好友、聊天、设置与弹窗
+ * ============================================================ */
+html.smh-enabled .DesktopUI,
+html.smh-enabled .DesktopUI > div {
+  background-color: transparent !important;
+}
+
+html.smh-enabled .FriendsListContent,
+html.smh-enabled .FriendsListChatSection,
+html.smh-enabled .FriendsListTabPanelContainer,
+html.smh-enabled .DialogContent,
+html.smh-enabled .DialogBody {
+  background: rgba(255, 255, 255, 0.90) !important;
+  color: #182230 !important;
+  border-color: #d8e1ec !important;
+}
+
+html.smh-enabled .windowControlButton {
+  color: #334155 !important;
+  background: transparent !important;
+}
+
+html.smh-enabled .windowControlButton:hover {
+  background: rgba(15, 23, 42, 0.08) !important;
+  color: #0f172a !important;
+}
+
+html.smh-enabled .closeButton:hover,
+html.smh-enabled .windowControlButton.closeButton:hover {
+  background: #e11d48 !important;
+  color: #ffffff !important;
+}
+
+/* ============================================================
+ * 全部下拉菜单、根菜单、顶部导航菜单与右键菜单（独立小弹窗，无需 smh-menu）
+ * ============================================================ */
+html.smh-enabled .ContextMenuPopupBody,
+html.smh-enabled #popup_target > div {
+  background: #ffffff !important;
+  border: 1px solid #cfd9e6 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16) !important;
+  color: #182230 !important;
+  overflow: hidden !important;
+}
+
+html.smh-enabled #popup_target > div > div,
+html.smh-enabled #popup_target > div > div > div:not(.contextMenuItem):not([role="menuitem"]) {
+  background: transparent !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled .contextMenuItem,
+html.smh-enabled [role="menuitem"] {
+  color: #182230 !important;
+  background: transparent !important;
+  border-radius: 6px !important;
+  margin: 0 4px !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .contextMenuItem div,
+html.smh-enabled [role="menuitem"] div,
+html.smh-enabled .contextMenuItem span,
+html.smh-enabled [role="menuitem"] span,
+html.smh-enabled .contextMenuItem svg,
+html.smh-enabled [role="menuitem"] svg {
+  color: inherit !important;
+}
+
+html.smh-enabled .contextMenuItem:hover,
+html.smh-enabled [role="menuitem"]:hover,
+html.smh-enabled .contextMenuItem:focus,
+html.smh-enabled [role="menuitem"]:focus {
+  background: #e8f1fb !important;
+  color: #0969da !important;
+}
+
+html.smh-enabled #popup_target hr,
+html.smh-enabled .contextMenuItemHR {
+  border: 0 !important;
+  height: 1px !important;
+  margin: 0 10px !important;
+  background: #e2e8f0 !important;
+}
+
+/* ============================================================
+ * 强调色、输入框、滚动条
+ * ============================================================ */
+html.smh-enabled [data-smh-accent-text="1"] {
+  color: var(--smh-accent) !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled [data-smh-accent-text="1"]::after {
+  background-color: var(--smh-accent) !important;
+  box-shadow: none !important;
+}
+
+html.smh-enabled [data-smh-accent-bg="1"] {
+  background-color: var(--smh-accent) !important;
+}
+
+html.smh-enabled ::selection {
+  background: rgba(var(--smh-accent-rgb), 0.25) !important;
+  color: #0f172a !important;
+}
+
+html.smh-enabled input[type="text"],
+html.smh-enabled input[type="search"],
+html.smh-enabled input[type="password"],
+html.smh-enabled textarea,
+html.smh-enabled .DialogInput,
+html.smh-enabled .DialogInput_Wrapper {
+  background-color: #ffffff !important;
+  border: 1px solid #cfd9e6 !important;
+  border-radius: 6px !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled input::placeholder,
+html.smh-enabled textarea::placeholder {
+  color: #6b7d93 !important;
+}
+
+html.smh-enabled input[type="text"]:focus,
+html.smh-enabled input[type="search"]:focus,
+html.smh-enabled input[type="password"]:focus,
+html.smh-enabled textarea:focus,
+html.smh-enabled .DialogInput:focus {
+  border-color: var(--smh-accent) !important;
+  box-shadow: 0 0 0 2px rgba(var(--smh-accent-rgb), 0.20) !important;
+  outline: none !important;
+}
+
+html.smh-enabled ::-webkit-scrollbar {
+  width: 7px !important;
+  height: 7px !important;
+}
+
+html.smh-enabled ::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.04) !important;
+}
+
+html.smh-enabled ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.22) !important;
+  border-radius: 4px !important;
+}
+
+html.smh-enabled ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.40) !important;
+}
+
+html.smh-enabled.smh-hide-whatsnew [data-smh-whatsnew="1"] {
+  display: none !important;
+}
+
+/* ============================================================
+ * 游戏详情页亮色适配（启动/统计栏、子导航栏、精选与动态卡片、右侧栏）
+ * ============================================================ */
+
+/* 启动栏与统计信息（需要的空间 / 最后运行日期 / 游戏时间 / 成就） */
+html.smh-enabled .Uk-wRb-fCww-,
+html.smh-enabled .DX26wbzR1iU-,
+html.smh-enabled .pcJlQbCSw0s- {
+  color: #182230 !important;
+}
+
+html.smh-enabled .uTs6uvkNsJc- {
+  color: #475569 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled ._2a1N51LfkC0- {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .pcJlQbCSw0s- svg,
+html.smh-enabled .Uk-wRb-fCww- svg {
+  color: #475569 !important;
+  fill: currentColor;
+}
+
+/* 保留主按钮（安装 / 开始游戏 / 停止）白字高对比度 */
+html.smh-enabled [data-smh-surface="maincontent"] .YlC8r-Sh-6g-,
+html.smh-enabled .YlC8r-Sh-6g-,
+html.smh-enabled .YlC8r-Sh-6g- svg {
+  color: #ffffff !important;
+  fill: #ffffff !important;
+  text-shadow: none !important;
+}
+
+/* 启动栏右侧图标按钮（设置 / 详情 / 收藏） */
+html.smh-enabled .r-2mVh4ikSM- button:not(.Primary):not(.DialogButton.Primary),
+html.smh-enabled .r-2mVh4ikSM- [role="button"] {
+  background: #e8f0fa !important;
+  border: 1px solid #cfd9e6 !important;
+  border-radius: 6px !important;
+  color: #475569 !important;
+}
+
+html.smh-enabled .r-2mVh4ikSM- button:not(.Primary) svg,
+html.smh-enabled .r-2mVh4ikSM- [role="button"] svg {
+  color: #475569 !important;
+  fill: currentColor;
+}
+
+/* 子导航链接栏（商店页面 / DLC / 社区中心 / 讨论区 / 指南 / 创意工坊 / 客服） */
+html.smh-enabled ._7f4Zwi0wQiQ- {
+  background: rgba(255, 255, 255, 0.88) !important;
+  background-image: none !important;
+  border: 1px solid #d6e0ec !important;
+  border-radius: 6px !important;
+}
+
+html.smh-enabled .ZoCZEWLduxk-,
+html.smh-enabled ._3SZtknmYAk4-,
+html.smh-enabled .BkYwzsc5k-w-,
+html.smh-enabled .uvXRQ054wNo-,
+html.smh-enabled ._7f4Zwi0wQiQ- {
+  color: #182230 !important;
+  opacity: 1 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled ._3SZtknmYAk4-:hover,
+html.smh-enabled ._3SZtknmYAk4-:hover .ZoCZEWLduxk- {
+  color: #0969da !important;
+}
+
+/* 精选与动态新闻卡片 */
+html.smh-enabled .mfVnvBmTnpI-,
+html.smh-enabled .quhC2WbXdcw-,
+html.smh-enabled .Sol0cpiF5gU-,
+html.smh-enabled .ZuNCnLlCLBQ-,
+html.smh-enabled .SpRtv0wS-7M-,
+html.smh-enabled .PrjFLP5YZ5M- {
+  background: #ffffff !important;
+  background-image: none !important;
+  border-color: #d0dae6 !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled .mfVnvBmTnpI-,
+html.smh-enabled .ZuNCnLlCLBQ- {
+  border: 1px solid #d0dae6 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+}
+
+html.smh-enabled .t7Sb6OVp1wY-,
+html.smh-enabled ._6-wHo76az40- {
+  color: #0f172a !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .xDqJaa6stbU-,
+html.smh-enabled .wbXOK7LMIF8- {
+  color: #334155 !important;
+  text-shadow: none !important;
+}
+
+/* 精选卡片顶部蓝条标题 */
+html.smh-enabled .hje5SXfbNfg- {
+  background-image: linear-gradient(90deg, rgba(9, 105, 218, 0.14) 0%, rgba(9, 105, 218, 0.04) 100%) !important;
+}
+
+/* 右侧栏卡片与章节标题（玩过的好友 / 成就 / Steam 创意工坊 / 动态） */
+html.smh-enabled .JGvla4ojsWc- {
+  color: #334155 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled ._7Ul8rpgfZss-,
+html.smh-enabled .EbDIB4Z1fD4- {
+  background: rgba(255, 255, 255, 0.90) !important;
+  background-image: none !important;
+  border: 1px solid #d6e0ec !important;
+  border-radius: 6px !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled .mMpcOlH36Rc-,
+html.smh-enabled ._8vZilrY2-i4-,
+html.smh-enabled .ff43-0WvMTc- {
+  color: #334155 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled ._7Ul8rpgfZss- *:not(.DialogButton.Primary):not(.YlC8r-Sh-6g-):not([data-smh-accent-bg="1"]):not(.KsW0Fshm0Z4-):not(svg):not(path),
+html.smh-enabled .pPDrGEY0Zu4- *:not(.DialogButton.Primary):not(.YlC8r-Sh-6g-):not([data-smh-accent-bg="1"]):not(.KsW0Fshm0Z4-):not(svg):not(path) {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled ._7Ul8rpgfZss- .uTs6uvkNsJc-,
+html.smh-enabled .pPDrGEY0Zu4- .uTs6uvkNsJc-,
+html.smh-enabled ._7Ul8rpgfZss- .mMpcOlH36Rc-,
+html.smh-enabled ._7Ul8rpgfZss- ._8vZilrY2-i4-,
+html.smh-enabled ._7Ul8rpgfZss- .ff43-0WvMTc- {
+  color: #334155 !important;
+}
+
+html.smh-enabled .pPDrGEY0Zu4- .t7Sb6OVp1wY-,
+html.smh-enabled .pPDrGEY0Zu4- ._6-wHo76az40- {
+  color: #0f172a !important;
+}
+
+/* 保留蓝色主按钮与动态收藏标签白字 */
+html.smh-enabled .KsW0Fshm0Z4-,
+html.smh-enabled .KsW0Fshm0Z4- span,
+html.smh-enabled .DialogButton.Primary,
+html.smh-enabled .DialogButton.Primary * {
+  color: #ffffff !important;
+}
+
+/* ============================================================
+ * Steam 商店 & 社区网页亮色主题（仅 version.dll 模式生效）
+ * 保持游戏截图、封面、头像、促销折扣徽章原始色彩
+ * ============================================================ */
+html.smh-enabled.smh-store,
+html.smh-enabled.smh-store body,
+html.smh-enabled.smh-store body.v6,
+html.smh-enabled.smh-store body.flat_page,
+html.smh-enabled.smh-store body.responsive_page,
+html.smh-enabled.smh-store .responsive_page_frame,
+html.smh-enabled.smh-store .responsive_page_content,
+html.smh-enabled.smh-store .page_content_ctn,
+html.smh-enabled.smh-store .home_page_body_ctn,
+html.smh-enabled.smh-store .home_page_content,
+html.smh-enabled.smh-store .page_background_holder {
+  background-color: #f3f6fb !important;
+  background-image: linear-gradient(180deg, #f8fafd 0%, #eef3fa 100%) !important;
+  color: #182230 !important;
+  color-scheme: light !important;
+}
+
+/* 顶栏、导航与子菜单 */
+html.smh-enabled.smh-store #global_header,
+html.smh-enabled.smh-store #global_header .content,
+html.smh-enabled.smh-store .store_header,
+html.smh-enabled.smh-store .store_nav_bg,
+html.smh-enabled.smh-store .store_nav,
+html.smh-enabled.smh-store #store_nav_area,
+html.smh-enabled.smh-store .responsive_header {
+  background: rgba(255, 255, 255, 0.94) !important;
+  background-image: none !important;
+  border-color: #d7e1ec !important;
+  color: #182230 !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06) !important;
+}
+
+html.smh-enabled.smh-store .store_nav .tab > span,
+html.smh-enabled.smh-store .store_nav .tab > span > a,
+html.smh-enabled.smh-store #global_header a.menuitem,
+html.smh-enabled.smh-store #global_actions a {
+  color: #1f2d3d !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .store_nav .tab:hover,
+html.smh-enabled.smh-store .store_nav .tab.focus,
+html.smh-enabled.smh-store .store_nav .tab > span:hover {
+  background: #e8f1fb !important;
+  color: #0969da !important;
+}
+
+/* 商店卡片、列表项、描述区、购买区、社区卡片 */
+html.smh-enabled.smh-store .home_ctn,
+html.smh-enabled.smh-store .home_cluster_ctn,
+html.smh-enabled.smh-store .carousel_container,
+html.smh-enabled.smh-store .home_tabs_content,
+html.smh-enabled.smh-store .tab_item,
+html.smh-enabled.smh-store .search_result_row,
+html.smh-enabled.smh-store .game_area_description,
+html.smh-enabled.smh-store .game_area_purchase_game,
+html.smh-enabled.smh-store .game_area_purchase_game_wrapper,
+html.smh-enabled.smh-store .block,
+html.smh-enabled.smh-store .block_content,
+html.smh-enabled.smh-store .glance_ctn,
+html.smh-enabled.smh-store .review_box,
+html.smh-enabled.smh-store .user_reviews_sub_header,
+html.smh-enabled.smh-store .apphub_Card,
+html.smh-enabled.smh-store .apphub_CardTextContent,
+html.smh-enabled.smh-store .apphub_CardContentMain,
+html.smh-enabled.smh-store .apphub_HeaderStandardTop,
+html.smh-enabled.smh-store .apphub_sectionTabs,
+html.smh-enabled.smh-store .community_home_header,
+html.smh-enabled.smh-store .community_activity_header,
+html.smh-enabled.smh-store .community_home_search_box,
+html.smh-enabled.smh-store .community_home_app_shortcuts,
+html.smh-enabled.smh-store .community_home_shortcut_apps,
+html.smh-enabled.smh-store .workshop_home_content,
+html.smh-enabled.smh-store .workshop_item_row,
+html.smh-enabled.smh-store .workshopItemPreviewHolder,
+html.smh-enabled.smh-store .forum_topic,
+html.smh-enabled.smh-store .forum_op,
+html.smh-enabled.smh-store .commentthread_comment,
+html.smh-enabled.smh-store .profile_page,
+html.smh-enabled.smh-store .profile_header_bg,
+html.smh-enabled.smh-store .profile_customization,
+html.smh-enabled.smh-store .profile_customization_block {
+  background: #ffffff !important;
+  background-image: none !important;
+  border-color: #d6e0ec !important;
+  color: #182230 !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+}
+
+html.smh-enabled.smh-store .apphub_background,
+html.smh-enabled.smh-store .apphub_HomeHeaderContent,
+html.smh-enabled.smh-store .community_home_header_bg,
+html.smh-enabled.smh-store .community_home_sort_options,
+html.smh-enabled.smh-store .apphub_ContentFilter,
+html.smh-enabled.smh-store .workshop_home_content_inner,
+html.smh-enabled.smh-store .home_page_gutter {
+  background: #f3f6fb !important;
+  background-image: none !important;
+  color: #182230 !important;
+}
+
+/* 商店 / 社区标题、正文、链接、次要文字 */
+html.smh-enabled.smh-store h1,
+html.smh-enabled.smh-store h2,
+html.smh-enabled.smh-store h3,
+html.smh-enabled.smh-store h4,
+html.smh-enabled.smh-store .page_title_area,
+html.smh-enabled.smh-store .apphub_AppName,
+html.smh-enabled.smh-store .apphub_CardContentTitle,
+html.smh-enabled.smh-store .community_home_title,
+html.smh-enabled.smh-store .community_home_subtitle,
+html.smh-enabled.smh-store .tab_item_name,
+html.smh-enabled.smh-store .home_title,
+html.smh-enabled.smh-store .review_box .content,
+html.smh-enabled.smh-store .commentthread_comment_text,
+html.smh-enabled.smh-store .forum_topic_name,
+html.smh-enabled.smh-store .apphub_CardTextContent,
+html.smh-enabled.smh-store .community_home_shortcut_name,
+html.smh-enabled.smh-store .workshopItemTitle,
+html.smh-enabled.smh-store .game_description_snippet,
+html.smh-enabled.smh-store .game_area_description p,
+html.smh-enabled.smh-store .game_area_description li,
+html.smh-enabled.smh-store .game_area_purchase_game h1 {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store a:not(.btn_green_steamui):not(.btn_blue_steamui):not(.btnv6_green_white_innerfade):not(.btnv6_blue_hoverfade) {
+  color: #0969da !important;
+}
+
+html.smh-enabled.smh-store a:hover:not(.btn_green_steamui):not(.btn_blue_steamui):not(.btnv6_green_white_innerfade):not(.btnv6_blue_hoverfade) {
+  color: #054da7 !important;
+}
+
+html.smh-enabled.smh-store .tab_item_details,
+html.smh-enabled.smh-store .tab_item_top_tags,
+html.smh-enabled.smh-store .apphub_CardContentAuthorName,
+html.smh-enabled.smh-store .apphub_CardContentPostedDate,
+html.smh-enabled.smh-store .date_posted,
+html.smh-enabled.smh-store .hours,
+html.smh-enabled.smh-store .community_home_search_box_title,
+html.smh-enabled.smh-store .community_home_shortcut_apps_title,
+html.smh-enabled.smh-store .community_home_shortcut_count {
+  color: #4b5d73 !important;
+}
+
+/* 列表悬停与激活标签 */
+html.smh-enabled.smh-store .tab_item:hover,
+html.smh-enabled.smh-store .tab_item.focus,
+html.smh-enabled.smh-store .search_result_row:hover,
+html.smh-enabled.smh-store .forum_topic:hover,
+html.smh-enabled.smh-store .workshop_item_row:hover {
+  background: #eaf2fc !important;
+}
+
+html.smh-enabled.smh-store .apphub_sectionTab,
+html.smh-enabled.smh-store .home_tab,
+html.smh-enabled.smh-store .store_nav .tab {
+  color: #334155 !important;
+  background: transparent !important;
+}
+
+html.smh-enabled.smh-store .apphub_sectionTab.active,
+html.smh-enabled.smh-store .home_tab.active {
+  background: #ffffff !important;
+  color: #0969da !important;
+  border-color: #cbd5e1 !important;
+  border-bottom-color: #0969da !important;
+}
+
+/* 下拉菜单与浮层 */
+html.smh-enabled.smh-store .popup_block_new .popup_body,
+html.smh-enabled.smh-store .popup_block .popup_body,
+html.smh-enabled.smh-store .popup_menu_twocol_new,
+html.smh-enabled.smh-store .store_nav_menu,
+html.smh-enabled.smh-store .supernav_content,
+html.smh-enabled.smh-store #searchterm_options {
+  background: #ffffff !important;
+  border: 1px solid #cfd9e6 !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14) !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled.smh-store .popup_menu_item,
+html.smh-enabled.smh-store .match_app,
+html.smh-enabled.smh-store .search_suggestion_row {
+  color: #182230 !important;
+  background: transparent !important;
+}
+
+html.smh-enabled.smh-store .popup_menu_item:hover,
+html.smh-enabled.smh-store .match_app:hover,
+html.smh-enabled.smh-store .match_app.focus {
+  background: #e8f1fb !important;
+  color: #0969da !important;
+}
+
+/* 搜索框、输入框与通用按钮 */
+html.smh-enabled.smh-store .searchbox,
+html.smh-enabled.smh-store #store_nav_search_term,
+html.smh-enabled.smh-store .community_home_search_box input,
+html.smh-enabled.smh-store .community_home_search_box form,
+html.smh-enabled.smh-store select,
+html.smh-enabled.smh-store .gray_bevel {
+  background: #ffffff !important;
+  background-image: none !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #182230 !important;
+  box-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .btn_grey_steamui,
+html.smh-enabled.smh-store .btnv6_blue_hoverfade,
+html.smh-enabled.smh-store .btn_medium,
+html.smh-enabled.smh-store .apphub_OtherSiteInfo .btnv6_blue_hoverfade,
+html.smh-enabled.smh-store .btn_grey_white_innerfade,
+html.smh-enabled.smh-store .pagebtn {
+  background: #ffffff !important;
+  background-image: none !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .btn_grey_steamui:hover,
+html.smh-enabled.smh-store .btnv6_blue_hoverfade:hover,
+html.smh-enabled.smh-store .btn_medium:hover,
+html.smh-enabled.smh-store .pagebtn:hover {
+  background: #e8f1fb !important;
+  border-color: #93b4dc !important;
+  color: #0969da !important;
+}
+
+/* 保留原价/现价清晰度 */
+html.smh-enabled.smh-store .discount_original_price {
+  color: #64748b !important;
+}
+
+html.smh-enabled.smh-store .discount_final_price,
+html.smh-enabled.smh-store .game_purchase_price {
+  background: #e8f0fa !important;
+  color: #0f172a !important;
+}
+
+/* 页脚 */
+html.smh-enabled.smh-store #footer,
+html.smh-enabled.smh-store #footer_spacer,
+html.smh-enabled.smh-store .footer_content,
+html.smh-enabled.smh-store #footer_responsive_optin_spacer {
+  background: #e9eff7 !important;
+  background-image: none !important;
+  border-top: 1px solid #d2dce8 !important;
+  color: #475569 !important;
+}
+
+html.smh-enabled.smh-store #footer_text,
+html.smh-enabled.smh-store #footer_text a {
+  color: #475569 !important;
+}

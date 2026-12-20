@@ -19,6 +19,10 @@ bool CdpListTargets(uint16_t port, std::vector<CdpTarget>& outTargets);
 // Returns true if the CDP server acknowledged the command.
 bool CdpEvaluateJs(uint16_t port, const std::string& wsPath, const std::string& jsExpression);
 
+// Evaluates a JavaScript expression with returnByValue=true and extracts a string result.
+// Returns true if CDP responded with a JSON string value in result.result.value.
+bool CdpEvaluateString(uint16_t port, const std::string& wsPath, const std::string& jsExpression, std::string& outValue);
+
 // Escapes a UTF-8 string into a JSON string literal (without outer quotes).
 std::string JsonEscape(const std::string& s);
 

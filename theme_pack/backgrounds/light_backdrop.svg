@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="skyBase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f7faff"/>
+      <stop offset="46%" stop-color="#eaf2fb"/>
+      <stop offset="100%" stop-color="#f3f7fc"/>
+    </linearGradient>
+    <radialGradient id="mistBlue" cx="18%" cy="18%" r="45%">
+      <stop offset="0%" stop-color="#bfdbfe" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#dbeafe" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f7faff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mistMint" cx="82%" cy="22%" r="42%">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.48"/>
+      <stop offset="55%" stop-color="#e0f2fe" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#f3f7fc" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mistIris" cx="72%" cy="82%" r="44%">
+      <stop offset="0%" stop-color="#ddd6fe" stop-opacity="0.40"/>
+      <stop offset="58%" stop-color="#ede9fe" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#f3f7fc" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mistCyan" cx="24%" cy="84%" r="40%">
+      <stop offset="0%" stop-color="#cffafe" stop-opacity="0.50"/>
+      <stop offset="60%" stop-color="#ecfeff" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#f7faff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arcSoft" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.0"/>
+      <stop offset="30%" stop-color="#93c5fd" stop-opacity="0.28"/>
+      <stop offset="65%" stop-color="#a5b4fc" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.0"/>
+    </linearGradient>
+    <filter id="mistBlur" x="-15%" y="-15%" width="130%" height="130%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#skyBase)"/>
+  <rect width="1920" height="1080" fill="url(#mistBlue)"/>
+  <rect width="1920" height="1080" fill="url(#mistMint)"/>
+  <rect width="1920" height="1080" fill="url(#mistIris)"/>
+  <rect width="1920" height="1080" fill="url(#mistCyan)"/>
+
+  <g filter="url(#mistBlur)">
+    <path d="M -120 760 C 320 480, 740 860, 1180 480 C 1480 220, 1740 300, 2040 120"
+          fill="none" stroke="url(#arcSoft)" stroke-width="110" stroke-linecap="round"/>
+    <path d="M -80 960 C 380 720, 860 990, 1340 700 C 1600 540, 1800 620, 2040 460"
+          fill="none" stroke="url(#arcSoft)" stroke-width="76" stroke-linecap="round" opacity="0.72"/>
+  </g>
+
+  <circle cx="1480" cy="300" r="220" fill="#ffffff" fill-opacity="0.32" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.5"/>
+  <circle cx="340" cy="820" r="180" fill="#ffffff" fill-opacity="0.28" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2"/>
+</svg>

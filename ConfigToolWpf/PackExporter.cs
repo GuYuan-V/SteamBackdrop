@@ -45,7 +45,7 @@ public static class PackExporter
     }
 
     public static string Export(string steamDir, string root, string[] names, string defaultPack, string destination,
-        bool includeEntry = false)
+        bool includeEntry = false, bool includeInstaller = false, string? installerSourcePath = null)
     {
         if (!names.Contains(defaultPack) || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
             throw new ArgumentException("请勾选默认美化包，并确保包名不重复。");
@@ -84,6 +84,12 @@ public static class PackExporter
         File.WriteAllText(Path.Combine(assets, "revision.json"), JsonSerializer.Serialize(new { rev }));
         // Write the entry point last, so a failed copy cannot yield a usable-looking patch.
         if (includeEntry) File.WriteAllText(Path.Combine(ui, "index.html"), html);
+        if (includeInstaller)
+        {
+            string? src = installerSourcePath ?? Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(src) && File.Exists(src))
+                File.Copy(src, Path.Combine(folder, "美化包安装器.exe"), overwrite: true);
+        }
         return folder;
     }
 

@@ -1,0 +1,70 @@
+<Window x:Class="SteamMhConfigTool.PackInstallerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SteamBackdrop 美化包安装器"
+        Width="540" Height="450" MinWidth="480" MinHeight="410"
+        WindowStartupLocation="CenterScreen"
+        Background="#181A1F" Foreground="#E6E9EF"
+        FontFamily="Microsoft YaHei UI, Segoe UI">
+    <DockPanel Margin="20">
+        <!-- Title -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+            <TextBlock Text="美化包一键安装器" FontSize="17" FontWeight="SemiBold" Foreground="#ECEFF4"/>
+            <TextBlock Text="自动合并到 Steam 现有美化清单，同名主题更新，其他已安装主题全部保留。"
+                       FontSize="12" Foreground="#9EAAB8" Margin="0,4,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <!-- Bottom Action Bar -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+            <TextBlock x:Name="TxtStatus" Text="准备就绪。" FontSize="12" Foreground="#A8B4C6"
+                       TextWrapping="Wrap" Margin="0,0,0,12"/>
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button x:Name="BtnUninstall" Content="卸载美化…" Style="{StaticResource FlatBtn}"
+                            Margin="0,0,6,0" Click="BtnUninstall_Click"/>
+                    <Button x:Name="BtnShortcut" Content="创建桌面快捷方式" Style="{StaticResource FlatBtn}"
+                            ToolTip="在桌面创建 Steam (美化版) 快捷方式（附带 -noverifyfiles）"
+                            Click="BtnShortcut_Click"/>
+                </StackPanel>
+                <Button x:Name="BtnInstall" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                        Content="一键导入 Steam" Style="{StaticResource PrimaryBtn}"
+                        Padding="18,6" Click="BtnInstall_Click"/>
+            </DockPanel>
+        </StackPanel>
+
+        <!-- Body -->
+        <StackPanel>
+            <!-- Pack List -->
+            <Border Background="#20232A" BorderBrush="#323743" BorderThickness="1" CornerRadius="3" Padding="12,10" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="当前目录包含的美化包" FontSize="12.5" FontWeight="SemiBold" Foreground="#ECEFF4" Margin="0,0,0,6"/>
+                    <TextBlock x:Name="TxtPackList" Text="正在读取…" FontSize="12.5" Foreground="#C8D3E1" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Steam Directory & Status -->
+            <Border Background="#20232A" BorderBrush="#323743" BorderThickness="1" CornerRadius="3" Padding="12,10" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="目标 Steam 目录" FontSize="12.5" FontWeight="SemiBold" Foreground="#ECEFF4" Margin="0,0,0,6"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TxtSteamDir" IsReadOnly="True" VerticalContentAlignment="Center"/>
+                        <Button Grid.Column="1" Content="浏览…" Style="{StaticResource FlatBtn}" Margin="6,0,0,0"
+                                Padding="12,4" Click="BtnBrowse_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="TxtSteamState" Text="" FontSize="11.5" Foreground="#9EAAB8"
+                               Margin="0,7,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Options -->
+            <Border Background="#20232A" BorderBrush="#323743" BorderThickness="1" CornerRadius="3" Padding="12,10">
+                <CheckBox x:Name="ChkShortcut" IsChecked="True"
+                          Content="导入后自动创建桌面「Steam (美化版)」快捷方式（-noverifyfiles）"/>
+            </Border>
+        </StackPanel>
+    </DockPanel>
+</Window>

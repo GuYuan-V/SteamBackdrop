@@ -22,6 +22,7 @@ public partial class MainWindow
         DraftCommands.IsEnabled = DraftNameBar.IsEnabled = CmbPack.IsEnabled = editable;
         BtnSteamFolder.IsEnabled = editable;
         BtnUninstall.IsEnabled = BtnImport.IsEnabled = editable;
+        BtnDeletePack.IsEnabled = CmbRunMode.IsEnabled = BtnApplyMode.IsEnabled = BtnCreateShortcut.IsEnabled = editable;
         ChkSync.IsEnabled = BtnExport.IsEnabled = !_publishing;
         ChkSync.IsChecked = _sync != null;
         _effects?.SetSyncStatus(_sync != null, _restartForClient != null, _publishing);
@@ -148,6 +149,138 @@ public partial class MainWindow
             TxtStatus.Text = "已更新 Steam 中的美化包，本地草稿保留。";
     }
 
+    private string SelectedRunModeTag()
+        => (CmbRunMode.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "static";
+
+    private string ModeDescription(string tag, bool dllInstalled)
+    {
+        string state = string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html"))
+            ? "未定位 Steam 目录"
+            : (dllInstalled ? "当前 Steam：已启用方案 A（version.dll）" : "当前 Steam：方案 B（零 DLL）");
+        string desc = tag == "dll"
+            ? "随 Steam 启动与退出、零多余后台软件，可同时注入 steamcommunity.com 与 store.steampowered.com。"
+            : "零 DLL 文件，仅美化 Steam 客户端本地界面与全部下拉菜单，社区/商店保持原版深色网页。";
+        string activeTag = dllInstalled ? "dll" : "static";
+        string pending = (!string.IsNullOrEmpty(_steamDir) && tag != activeTag) ? "  [待点击应用模式]" : "";
+        return $"{state}{pending}  ·  {desc}";
+    }
+
+    private void RefreshModeStatus()
+    {
+        bool dllInstalled = !string.IsNullOrEmpty(_steamDir) && File.Exists(Path.Combine(_steamDir, "version.dll"));
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+        CmbRunMode.SelectedIndex = dllInstalled ? 0 : 1;
+        _isInitializing = prevInit;
+        TxtModeDesc.Text = ModeDescription(dllInstalled ? "dll" : "static", dllInstalled);
+    }
+
+    private void CmbRunMode_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        bool dllInstalled = !string.IsNullOrEmpty(_steamDir) && File.Exists(Path.Combine(_steamDir, "version.dll"));
+        TxtModeDesc.Text = ModeDescription(SelectedRunModeTag(), dllInstalled);
+    }
+
+    private static string? FindBundledVersionDll()
+    {
+        string baseDir = AppContext.BaseDirectory;
+        string[] candidates = [
+            Path.Combine(baseDir, "version.dll"),
+            Path.Combine(baseDir, "loader", "version.dll"),
+            Path.Combine(baseDir, "steam_mh", "loader", "version.dll"),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "loader", "version.dll"))
+        ];
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private void BtnApplyMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sync != null || _publishing) return;
+        if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html")))
+        {
+            BtnChooseSteam_Click(sender, e);
+            if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html"))) return;
+        }
+
+        string tag = SelectedRunModeTag();
+        string targetDll = Path.Combine(_steamDir, "version.dll");
+        try
+        {
+            if (tag == "dll")
+            {
+                string? srcDll = FindBundledVersionDll();
+                if (srcDll == null)
+                {
+                    TxtStatus.Text = "未找到自带的 version.dll，请先运行 build.ps1 编译或将其放到程序同目录。";
+                    System.Windows.MessageBox.Show(this, TxtStatus.Text, "缺少 version.dll",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (System.Windows.MessageBox.Show(this,
+                    $"将在 Steam 目录写入 version.dll：\n{targetDll}\n\n" +
+                    "说明：version.dll 随 Steam 启动与退出，不额外常驻后台软件，可在保留零后台体验的同时把当前主题样式注入 steamcommunity.com 与 store.steampowered.com。\n\n" +
+                    "切换后需完全退出并重开一次 Steam 生效。\n继续吗？",
+                    "切换到方案 A（version.dll 模式）", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                    return;
+
+                File.Copy(srcDll, targetDll, overwrite: true);
+                bool hasEntry = ModePatchManager.HasEntry(_steamDir);
+                TxtStatus.Text = hasEntry
+                    ? "已启用方案 A（version.dll 模式）。请完全退出并重开一次 Steam，使商店与社区生效。"
+                    : "已写入 version.dll。当前尚无美化入口，请点击「快速导入 Steam」后重启 Steam。";
+            }
+            else
+            {
+                if (File.Exists(targetDll))
+                {
+                    if (System.Windows.MessageBox.Show(this,
+                        $"将备份并移除 Steam 目录中的 version.dll：\n{targetDll}\n\n" +
+                        "说明：方案 B（零 DLL 补丁模式）仅美化 Steam 客户端本地界面与全部下拉菜单，社区与商店保持 Steam 原版深色网页。\n\n" +
+                        "切换后需完全退出并重开一次 Steam 生效。\n继续吗？",
+                        "切换到方案 B（零 DLL 补丁模式）", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                        return;
+
+                    string backupDir = Path.Combine(_themeRootDir, "backups");
+                    Directory.CreateDirectory(backupDir);
+                    File.Copy(targetDll, Path.Combine(backupDir, $"version.dll-{DateTime.Now:yyyyMMdd-HHmmss}.bak"), true);
+                    File.Delete(targetDll);
+                }
+                TxtStatus.Text = "已切换为方案 B（零 DLL 补丁模式）。仅美化客户端与下拉菜单，商店/社区保持原版深色。";
+            }
+            RefreshModeStatus();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            TxtStatus.Text = $"无法修改 Steam\\version.dll：{ex.Message}（若 Steam 正在运行，请先完全退出 Steam 后重试）";
+            System.Windows.MessageBox.Show(this, TxtStatus.Text, "切换模式失败",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            TxtStatus.Text = $"切换模式失败：{ex.Message}";
+        }
+    }
+
+    private void BtnCreateShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sync != null || _publishing) return;
+        if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steam.exe")))
+        {
+            BtnChooseSteam_Click(sender, e);
+            if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steam.exe"))) return;
+        }
+        try
+        {
+            string lnk = ModePatchManager.CreateDesktopShortcut(_steamDir);
+            TxtStatus.Text = $"已创建桌面快捷方式：{lnk}（附带 -noverifyfiles）";
+        }
+        catch (Exception ex)
+        {
+            TxtStatus.Text = $"创建桌面快捷方式失败：{ex.Message}";
+        }
+    }
+
     private async void BtnImport_Click(object sender, RoutedEventArgs e) => await StartImport(false);
 
     private async void ChkSync_Click(object sender, RoutedEventArgs e)
@@ -184,15 +317,29 @@ public partial class MainWindow
             string scope = installEntry
                 ? @"当前没有美化入口。继续会备份并修改 steamui\index.html，添加一条加载标签。若要保留原文件，请选「否」并使用独立样式导出。"
                 : @"已有美化入口。只写入 steamui\steam_mh_static，不修改 Steam 的 index.html 和原版 CSS、JS。";
+            string shortcutNote = File.Exists(ModePatchManager.DefaultShortcutPath())
+                ? ""
+                : "\n若桌面缺少「Steam (美化版)」快捷方式，将自动创建（附带 -noverifyfiles）。";
             if (System.Windows.MessageBox.Show(this,
                 $"将「{_activePackName}」导入 {_steamDir}，同名主题会更新，其他主题保留。{note}\n\n" +
-                scope + "\n首次安装或升级后需重启一次 Steam。\n\n继续吗？",
+                scope + shortcutNote + "\n首次安装或升级后需重启一次 Steam。\n\n继续吗？",
                 installEntry ? "安装美化入口并导入？" : title, MessageBoxButton.YesNo,
                 installEntry ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             if (!TrySaveAll()) return;
             var session = new SteamImport(_steamDir, _themeRootDir, _activePackName, installEntry);
             if (continuous) _sync = session;
             await PublishDraft(session);
+            if (session.Backup.Length > 0 &&
+                File.Exists(Path.Combine(_steamDir, "steam.exe")) &&
+                !File.Exists(ModePatchManager.DefaultShortcutPath()))
+            {
+                try
+                {
+                    ModePatchManager.CreateDesktopShortcut(_steamDir);
+                    TxtStatus.Text += " · 已在桌面创建「Steam (美化版)」快捷方式";
+                }
+                catch { /* Non-fatal: user can also click 「创建桌面快捷方式」 manually. */ }
+            }
         }
         catch (Exception ex) { StopWithError(ex); }
         finally { UpdateEditingControls(); }

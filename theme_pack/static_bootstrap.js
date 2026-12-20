@@ -46,27 +46,43 @@
     const index = catalog.packs.findIndex(pack => pack.name === name);
     selected = catalog.packs[index] || null;
     currentBundle = { ...selected, enabled: !!selected, rev: catalog.rev + ':' + index };
+    window.__steamMhStorePayload = selected && selected.themeStore !== false
+      ? {
+          rev: currentBundle.rev,
+          enabled: true,
+          varsCss: currentBundle.varsCss || '',
+          themeCss: currentBundle.themeCss || '',
+          customCss: currentBundle.customCss || ''
+        }
+      : { rev: currentBundle.rev, enabled: false };
     if (remember) {
       try {
-        localStorage.setItem('steam-mh-selection', JSON.stringify({ rev: catalog.rev, name }));
+        localStorage.setItem('steam-mh-selection', JSON.stringify({ rev: catalog.rev, name, defaultPack: catalog.defaultPack }));
       } catch (_) { /* Selection still works when storage is disabled. */ }
     }
     scanPopupManager();
   }
 
   function loadCatalog(data) {
-    const updating = !!catalog;
+    const previous = catalog;
     catalog = data;
     menuKey = JSON.stringify(data.packs.map(pack => pack.name));
+    const names = data.packs.map(pack => pack.name);
     let name = data.enabled === false ? '' : data.defaultPack || data.packs[0].name;
-    if (!updating) {
+    if (previous) {
+      // Keep the pick made in Steam unless the editor published a different default pack.
+      const current = selected ? selected.name : '';
+      if (data.defaultPack === previous.defaultPack && (current === '' || names.includes(current))) name = current;
+    } else {
       try {
         const saved = JSON.parse(localStorage.getItem('steam-mh-selection'));
-        if (saved && saved.rev === data.rev) name = saved.name;
+        if (saved && typeof saved.name === 'string' && (saved.name === '' || names.includes(saved.name)) &&
+            (saved.rev === data.rev || (saved.defaultPack !== undefined && saved.defaultPack === data.defaultPack)))
+          name = saved.name;
       } catch (_) {}
     }
-    if (name && !data.packs.some(pack => pack.name === name)) name = data.packs[0].name;
-    selectPack(name, updating);
+    if (name && !names.includes(name)) name = data.packs[0].name;
+    selectPack(name, !!previous);
   }
 
   // Steam's about:blank popups share this context's origin. Load the adapter
@@ -99,16 +115,20 @@
       #toggle { display:block; font-size:12px; padding:2px 10px; background:rgba(25,33,44,.85) }
       #toggle::after { content:''; display:inline-block; margin:0 1px 3px 8px; width:5px; height:5px;
         border:solid currentColor; border-width:0 1px 1px 0; transform:rotate(45deg) }
-      #packs { position:absolute; top:29px; left:50%; transform:translateX(-50%); background:#202934;
-        width:min(240px,85vw); max-height:65vh; overflow:auto; padding:5px; border:1px solid #415165;
-        border-radius:5px; box-shadow:0 8px 24px #0007; -webkit-app-region:no-drag }
-      #packs button { display:block; width:100%; padding:7px 10px; text-align:left;
-        text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
-      #packs button::before { display:inline-block; width:22px; content:'' }
+      #packs { position:absolute; top:26px; left:50%; transform:translateX(-50%); background:#202934;
+        display:flex; align-items:center; gap:4px; width:max-content; max-width:min(92vw,960px);
+        overflow-x:auto; overflow-y:hidden; padding:3px 5px; border:1px solid #415165;
+        border-radius:6px; box-shadow:0 6px 18px #0007; -webkit-app-region:no-drag }
+      #packs[hidden] { display:none }
+      #packs::-webkit-scrollbar { height:3px }
+      #packs::-webkit-scrollbar-thumb { background:#54677d; border-radius:3px }
+      #packs button { flex:0 0 auto; max-width:180px; padding:3px 10px; line-height:20px; text-align:center;
+        text-overflow:ellipsis; overflow:hidden; white-space:nowrap; border-radius:4px }
+      #packs button::before { display:inline-block; content:'' }
       #packs button[aria-pressed=true] { background:#2e4051; color:#fff }
-      #packs button[aria-pressed=true]::before { content:'✓'; color:var(--smh-accent,#7bd5ff) }
-      #packs button[data-pack=""] { margin-top:4px; border-top:1px solid #415165 }
-      #pick-style::before { content:'◎'!important; color:#92e4d5 }
+      #packs button[aria-pressed=true]::before { content:'✓'; margin-right:5px; color:var(--smh-accent,#7bd5ff) }
+      #packs button[data-pack=""] { margin-left:4px; padding-left:12px; border-left:1px solid #415165; border-radius:0 4px 4px 0 }
+      #pick-style::before { content:'◎'!important; margin-right:5px; color:#92e4d5 }
     `;
     const toggle = doc.createElement('button');
     toggle.id = 'toggle';

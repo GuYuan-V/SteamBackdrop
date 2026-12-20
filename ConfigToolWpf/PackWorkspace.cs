@@ -16,14 +16,16 @@ public static class PackWorkspace
         Directory.CreateDirectory(backgrounds);
         string image = Path.Combine(backgrounds, "default_backdrop.svg");
         if (!File.Exists(image)) File.WriteAllText(image, PackExporter.Asset("default_backdrop.svg"));
+        string lightImage = Path.Combine(backgrounds, "light_backdrop.svg");
+        if (!File.Exists(lightImage)) File.WriteAllText(lightImage, PackExporter.Asset("light_backdrop.svg"));
 
         string last = Path.Combine(root, "last-pack.txt");
         bool HasDrafts() => Directory.EnumerateDirectories(packs)
             .Any(dir => File.Exists(Path.Combine(dir, "config.json")));
         if (HasDrafts())
-            return File.Exists(last) ? File.ReadAllText(last) : "Default-Teal";
+            return File.Exists(last) ? File.ReadAllText(last) : "亮色主题";
 
-        string selected = "Default-Teal";
+        string selected = "亮色主题";
         string legacy = Path.Combine(steamDir, "steam_mh");
         string oldPacks = Path.Combine(legacy, "packs");
         if (steamDir.Length > 0 && Directory.Exists(oldPacks))
@@ -48,22 +50,27 @@ public static class PackWorkspace
         }
         if (!HasDrafts())
         {
-            selected = "Default-Teal";
+            selected = "亮色主题";
             string initial = Path.Combine(packs, selected);
             if (steamDir.Length > 0 && File.Exists(Path.Combine(legacy, "config.json")))
                 CopyPack(legacy, legacy, initial);
             else
-                Create(initial, new());
-            Create(Path.Combine(packs, "Cyber-Blue"), new() {
-                preset = "cyber-blue", accentColor = "#00b4d8", accentHover = "#48cae4",
-                globalDarkness = 16, gameListBlurPx = 5, sidebarOpacity = 36,
-                mainContentBlurPx = 12, mainContentDarkness = 40
-            });
-            Create(Path.Combine(packs, "Sakura-Pink"), new() {
-                preset = "sakura-pink", accentColor = "#ff75a0", accentHover = "#ff9ebb",
-                globalDarkness = 12, gameListBlurPx = 3, sidebarOpacity = 30,
-                mainContentBlurPx = 10, mainContentDarkness = 34
-            });
+            {
+                Create(initial, new() {
+                    preset = "cyber-blue",
+                    mainBackground = "light_backdrop.svg",
+                    accentColor = "#0969da",
+                    accentHover = "#218bff",
+                    globalDarkness = 0,
+                    gameListBlurPx = 10,
+                    sidebarOpacity = 88,
+                    mainContentBlurPx = 12,
+                    mainContentDarkness = 86,
+                    themeFriends = true,
+                    transparentSidebar = true
+                });
+                EffectFiles.Save(initial, "effects/light-theme.css", PackExporter.Asset("light_theme.css"));
+            }
         }
         File.WriteAllText(last, selected);
         return selected;

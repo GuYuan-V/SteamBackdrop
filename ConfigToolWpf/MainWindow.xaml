@@ -27,6 +27,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0">
@@ -44,6 +45,8 @@
                     <StackPanel Grid.Column="2" x:Name="DraftCommands" Orientation="Horizontal" Margin="6,0,10,0">
                         <Button Content="新建" Style="{StaticResource FlatBtn}" Padding="8,4" Margin="0,0,4,0" Click="BtnNewPack_Click"/>
                         <Button Content="复制" Style="{StaticResource FlatBtn}" Padding="8,4" Margin="0,0,4,0" Click="BtnClonePack_Click"/>
+                        <Button x:Name="BtnDeletePack" Content="删除" Style="{StaticResource FlatBtn}" Padding="8,4" Margin="0,0,4,0"
+                                ToolTip="删除当前本地草稿（至少保留一个）" Click="BtnDeletePack_Click"/>
                         <Button Content="草稿目录" Style="{StaticResource FlatBtn}" Padding="8,4" Click="BtnOpenPacksDir_Click"/>
                     </StackPanel>
 
@@ -52,6 +55,8 @@
                                 Margin="6,0" ToolTip="选择导出模板和快速导入目标" Click="BtnChooseSteam_Click"/>
                         <Button x:Name="BtnImport" Content="快速导入 Steam" Style="{StaticResource PrimaryBtn}"
                                 Click="BtnImport_Click" ToolTip="将当前草稿加入 Steam，保留其他已安装主题"/>
+                        <Button x:Name="BtnUninstall" Content="卸载美化…" Style="{StaticResource FlatBtn}"
+                                Margin="6,0,0,0" ToolTip="管理 Steam 中的已安装主题。实时同步期间请先关闭同步。" Click="BtnUninstall_Click"/>
                         <CheckBox x:Name="ChkSync" Content="实时同步" Margin="12,0,0,0" VerticalAlignment="Center"
                                   Click="ChkSync_Click" ToolTip="将当前草稿的参数、壁纸和已保存的效果同步到 Steam，关闭后保留最后一次效果"/>
                     </StackPanel>
@@ -74,6 +79,30 @@
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                FontSize="12" Foreground="#A8B4C6" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
+                <Grid Grid.Row="3" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="320"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="运行模式" FontSize="12" FontWeight="SemiBold" Foreground="#D4DAE3"
+                               VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <ComboBox Grid.Column="1" x:Name="CmbRunMode" SelectionChanged="CmbRunMode_SelectionChanged">
+                        <ComboBoxItem Content="方案 A：version.dll 模式（完整，含社区与商店）" Tag="dll"/>
+                        <ComboBoxItem Content="方案 B：零 DLL 补丁模式（仅客户端与下拉菜单）" Tag="static"/>
+                    </ComboBox>
+                    <Button Grid.Column="2" x:Name="BtnApplyMode" Content="应用模式" Style="{StaticResource FlatBtn}"
+                            Padding="10,4" Margin="8,0,6,0" Click="BtnApplyMode_Click"/>
+                    <Button Grid.Column="3" x:Name="BtnCreateShortcut" Content="创建桌面快捷方式" Style="{StaticResource FlatBtn}"
+                            Padding="10,4" Margin="0,0,12,0"
+                            ToolTip="在桌面创建 Steam (美化版) 快捷方式（自动附带 -noverifyfiles 防止更新校验覆盖美化入口）"
+                            Click="BtnCreateShortcut_Click"/>
+                    <TextBlock Grid.Column="4" x:Name="TxtModeDesc" VerticalAlignment="Center"
+                               FontSize="11.5" Foreground="#A8B4C6" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </Grid>
             </Grid>
         </Border>
 
@@ -680,8 +709,6 @@
                            FontSize="12" Foreground="#939BA8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <Button x:Name="BtnUninstall" Content="卸载美化…" Style="{StaticResource FlatBtn}"
-                            ToolTip="管理 Steam 中的已安装主题。实时同步期间请先关闭同步。" Margin="0,0,8,0" Click="BtnUninstall_Click"/>
                     <Button x:Name="BtnReset" Content="恢复默认" Style="{StaticResource FlatBtn}" Margin="0,0,8,0" Click="BtnReset_Click"/>
                     <Button x:Name="BtnSave" Content="保存草稿   Ctrl+S" Style="{StaticResource FlatBtn}" Margin="0,0,8,0" Click="BtnSave_Click"
                             ToolTip="保存草稿设置与全部 CSS、JS 文件"/>

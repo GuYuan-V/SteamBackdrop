@@ -517,6 +517,158 @@ void ReadFirstExisting(const std::wstring& p1, const std::wstring& p2, std::stri
     out.clear();
 }
 
+bool IsStoreOrCommunityUrl(const std::string& url) {
+    std::string urlLow = ToLowerA(url);
+    return urlLow.find("https://store.steampowered.com") == 0 ||
+           urlLow.find("https://steamcommunity.com") == 0;
+}
+
+// Reads a top-level string/bool property from a flat JSON object string without
+// letting matching substrings inside CSS values collide with key names.
+bool ReadFlatJsonField(const std::string& json, const std::string& targetKey, std::string& outStr, bool& outBool, bool expectBool) {
+    size_t pos = 0;
+    while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) ++pos;
+    if (pos >= json.size() || json[pos] != '{') return false;
+    ++pos;
+
+    auto readStr = [&](std::string& dst) -> bool {
+        if (pos >= json.size() || json[pos] != '"') return false;
+        ++pos;
+        dst.clear();
+        while (pos < json.size()) {
+            char c = json[pos++];
+            if (c == '"') return true;
+            if (c == '\\' && pos < json.size()) {
+                char e = json[pos++];
+                switch (e) {
+                    case '"': dst.push_back('"'); break;
+                    case '\\': dst.push_back('\\'); break;
+                    case '/': dst.push_back('/'); break;
+                    case 'b': dst.push_back('\b'); break;
+                    case 'f': dst.push_back('\f'); break;
+                    case 'n': dst.push_back('\n'); break;
+                    case 'r': dst.push_back('\r'); break;
+                    case 't': dst.push_back('\t'); break;
+                    case 'u': {
+                        if (pos + 4 <= json.size()) {
+                            unsigned int code = 0;
+                            if (sscanf(json.c_str() + pos, "%4x", &code) == 1) {
+                                pos += 4;
+                                if (code < 0x80) dst.push_back(static_cast<char>(code));
+                                else if (code < 0x800) {
+                                    dst.push_back(static_cast<char>(0xC0 | (code >> 6)));
+                                    dst.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+                                } else {
+                                    dst.push_back(static_cast<char>(0xE0 | (code >> 12)));
+                                    dst.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+                                    dst.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+                                }
+                            }
+                        }
+                        break;
+                    }
+                    default: dst.push_back(e); break;
+                }
+            } else {
+                dst.push_back(c);
+            }
+        }
+        return false;
+    };
+
+    auto skipVal = [&]() {
+        while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) ++pos;
+        if (pos >= json.size()) return;
+        if (json[pos] == '"') {
+            std::string dummy;
+            readStr(dummy);
+        } else if (json[pos] == '{' || json[pos] == '[') {
+            char open = json[pos], close = (open == '{') ? '}' : ']';
+            int depth = 0;
+            bool inStr = false;
+            while (pos < json.size()) {
+                char ch = json[pos++];
+                if (inStr) {
+                    if (ch == '\\' && pos < json.size()) ++pos;
+                    else if (ch == '"') inStr = false;
+                } else {
+                    if (ch == '"') inStr = true;
+                    else if (ch == open) ++depth;
+                    else if (ch == close && --depth == 0) break;
+                }
+            }
+        } else {
+            while (pos < json.size() && json[pos] != ',' && json[pos] != '}') ++pos;
+        }
+    };
+
+    while (pos < json.size()) {
+        while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n' || json[pos] == ',')) ++pos;
+        if (pos >= json.size() || json[pos] == '}') break;
+        std::string key;
+        if (!readStr(key)) break;
+        while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) ++pos;
+        if (pos >= json.size() || json[pos] != ':') break;
+        ++pos;
+        while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) ++pos;
+        if (key == targetKey) {
+            if (expectBool) {
+                if (json.compare(pos, 4, "true") == 0) { outBool = true; return true; }
+                if (json.compare(pos, 5, "false") == 0) { outBool = false; return true; }
+                return false;
+            }
+            return readStr(outStr);
+        }
+        skipVal();
+    }
+    return false;
+}
+
+std::string BuildStoreInjectionScript(bool enabled,
+                                      const std::string& rev,
+                                      const std::string& varsCss,
+                                      const std::string& themeCss,
+                                      const std::string& customCss) {
+    if (!enabled) {
+        return
+            "(function(){"
+            "['steam-mh-vars','steam-mh-theme','steam-mh-custom'].forEach(function(id){"
+            "  var el=document.getElementById(id); if(el) el.remove();"
+            "});"
+            "if(document.documentElement){"
+            "  document.documentElement.classList.remove('smh-enabled','smh-main','smh-friends','smh-chat','smh-login','smh-settings','smh-overlay','smh-store','smh-hide-whatsnew','smh-transparent-sidebar');"
+            "  document.documentElement.removeAttribute('data-smh-rev');"
+            "}"
+            "})();";
+    }
+
+    std::string js;
+    js.reserve(varsCss.size() + themeCss.size() + customCss.size() + 1024);
+    js += "(function(){\n";
+    js += "try {\n";
+    js += "  var root = document.documentElement;\n";
+    js += "  if (!root || !document.head) return;\n";
+    js += "  root.classList.remove('smh-main','smh-friends','smh-chat','smh-login','smh-settings','smh-overlay');\n";
+    js += "  root.classList.add('smh-enabled', 'smh-store');\n";
+    js += "  root.setAttribute('data-smh-rev', \"" + JsonEscape(rev) + "\");\n";
+    js += "  function upsertStyle(id, css) {\n";
+    js += "    var el = document.getElementById(id);\n";
+    js += "    if (!el) {\n";
+    js += "      el = document.createElement('style');\n";
+    js += "      el.id = id;\n";
+    js += "      el.type = 'text/css';\n";
+    js += "      document.head.appendChild(el);\n";
+    js += "    }\n";
+    js += "    if (el.textContent !== css) el.textContent = css;\n";
+    js += "  }\n";
+    js += "  upsertStyle('steam-mh-vars', \"" + JsonEscape(varsCss) + "\");\n";
+    js += "  upsertStyle('steam-mh-theme', \"" + JsonEscape(themeCss) + "\");\n";
+    js += "  upsertStyle('steam-mh-custom', \"" + JsonEscape(customCss) + "\");\n";
+    js += "} catch(e) {}\n";
+    js += "})();";
+    return js;
+}
+
 } // namespace
 
 void RunThemeWorkerLoop() {
@@ -533,6 +685,10 @@ void RunThemeWorkerLoop() {
     std::string varsCss, themeCss, customCss, runtimeJs;
 
     std::unordered_map<std::string, uint32_t> injectedTargets;
+    std::unordered_map<std::string, std::string> staticStoreInjected;
+    std::string lastStoreRev;
+    bool lastStoreEnabled = false;
+    std::string storeVarsCss, storeThemeCss, storeCustomCss;
     int rehookCountdown = 5;
 
     while (!g_state.stopRequested.load()) {
@@ -551,9 +707,94 @@ void RunThemeWorkerLoop() {
         if (epoch != lastEpoch) {
             lastEpoch = epoch;
             injectedTargets.clear();
+            staticStoreInjected.clear();
             std::string portStr = std::to_string(port);
             WriteFileBytes(g_state.themeDir + L"\\cdp_port.txt", portStr.data(), portStr.size());
             LogInfo("[Worker] Attached to CEF epoch %u on 127.0.0.1:%u", epoch, port);
+        }
+
+        // Static-catalog mode: static_bootstrap.js owns all steamloopback.host popups.
+        // Here we only bridge its active selection onto cross-origin Store/Community views.
+        if (FileExistsW(g_state.steamDir + L"\\steamui\\steam_mh_static\\bundle.json")) {
+            std::vector<CdpTarget> targets;
+            if (CdpListTargets(port, targets)) {
+                std::string sharedWs;
+                for (const auto& t : targets) {
+                    if (t.type == "page" && ToLowerA(t.title) == "sharedjscontext") {
+                        sharedWs = t.wsPath;
+                        break;
+                    }
+                }
+
+                if (!sharedWs.empty()) {
+                    std::string payloadJson;
+                    if (CdpEvaluateString(port, sharedWs,
+                            "window.__steamMhStorePayload ? JSON.stringify(window.__steamMhStorePayload) : ''",
+                            payloadJson) && !payloadJson.empty()) {
+                        std::string rev;
+                        bool enabled = false;
+                        bool dummyBool = false;
+                        std::string dummyStr;
+                        if (ReadFlatJsonField(payloadJson, "rev", rev, dummyBool, false) &&
+                            ReadFlatJsonField(payloadJson, "enabled", dummyStr, enabled, true)) {
+                            if (rev != lastStoreRev || enabled != lastStoreEnabled) {
+                                lastStoreRev = rev;
+                                lastStoreEnabled = enabled;
+                                if (enabled) {
+                                    ReadFlatJsonField(payloadJson, "varsCss", storeVarsCss, dummyBool, false);
+                                    ReadFlatJsonField(payloadJson, "themeCss", storeThemeCss, dummyBool, false);
+                                    ReadFlatJsonField(payloadJson, "customCss", storeCustomCss, dummyBool, false);
+                                } else {
+                                    storeVarsCss.clear();
+                                    storeThemeCss.clear();
+                                    storeCustomCss.clear();
+                                }
+                                LogInfo("[StaticBridge] Store/Community payload rev='%s' enabled=%d cssLen=%zu",
+                                        lastStoreRev.c_str(), lastStoreEnabled ? 1 : 0, storeThemeCss.size());
+                            }
+                        }
+                    }
+                }
+
+                if (!lastStoreRev.empty()) {
+                    std::unordered_map<std::string, std::string> nextMap;
+                    for (const auto& t : targets) {
+                        auto it = staticStoreInjected.find(t.id);
+                        if (it != staticStoreInjected.end()) nextMap[t.id] = it->second;
+                    }
+                    staticStoreInjected.swap(nextMap);
+
+                    for (const auto& t : targets) {
+                        if (t.type != "page" || !IsStoreOrCommunityUrl(t.url)) continue;
+                        std::string key = lastStoreRev + ":" + t.url + (lastStoreEnabled ? ":1" : ":0");
+                        auto it = staticStoreInjected.find(t.id);
+                        if (it != staticStoreInjected.end() && it->second == key) {
+                            if (!lastStoreEnabled) continue;
+                            // Detect F5 reload inside an unchanged URL tab.
+                            std::string currentRev;
+                            if (CdpEvaluateString(port, t.wsPath,
+                                    "document.documentElement ? (document.documentElement.getAttribute('data-smh-rev') || '') : ''",
+                                    currentRev) && currentRev == lastStoreRev) {
+                                continue;
+                            }
+                        }
+
+                        std::string script = BuildStoreInjectionScript(
+                            lastStoreEnabled, lastStoreRev, storeVarsCss, storeThemeCss, storeCustomCss);
+                        if (CdpEvaluateJs(port, t.wsPath, script)) {
+                            staticStoreInjected[t.id] = key;
+                            LogInfo("[StaticBridge] %s rev='%s' on '%s'",
+                                    lastStoreEnabled ? "Injected" : "Cleared",
+                                    lastStoreRev.c_str(), t.url.c_str());
+                        }
+                    }
+                }
+            }
+
+            for (int i = 0; i < 10 && !g_state.stopRequested.load(); ++i) {
+                Sleep(100);
+            }
+            continue;
         }
 
         ActivePackInfo pack = ResolveActivePack();

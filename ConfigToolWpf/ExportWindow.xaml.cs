@@ -6,10 +6,11 @@ namespace SteamMhConfigTool;
 public partial class ExportWindow : Window
 {
     public bool IncludeEntry => Entry.IsChecked == true;
+    public bool IncludeInstaller => Installer.IsChecked == true;
     private void Entry_Click(object sender, RoutedEventArgs e) =>
         FormatHint.Text = IncludeEntry
             ? @"包含 steamui\index.html。仅用于同版本 Steam，复制前先退出并备份原页面。覆盖后会修改 Steam 入口文件。"
-            : @"默认仅导出 steamui\steam_mh_static，复制到已装有入口的 Steam 后使用。不会覆盖 Steam 原文件，会替换现有美化包清单。";
+            : @"默认仅导出 steamui\steam_mh_static，推荐运行「美化包安装器.exe」合并导入（不会覆盖已有主题）。";
     public string[] SelectedPacks => Choices.Children.OfType<CheckBox>()
         .Where(box => box.IsChecked == true).Select(box => (string)box.Tag).ToArray();
 

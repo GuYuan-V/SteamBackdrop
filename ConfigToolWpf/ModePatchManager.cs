@@ -1,4 +1,6 @@
 using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -70,5 +72,48 @@ public static class ModePatchManager
 
         string tag = $"<script src=\"/steam_mh_static/bootstrap.js?v={revision}\"></script><!-- STEAM-MH-STATIC -->";
         return (html.Insert(end, tag), version);
+    }
+
+    public static string DefaultShortcutPath()
+        => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Steam (美化版).lnk");
+
+    public static string CreateDesktopShortcut(string steamDir, string? destinationPath = null)
+    {
+        if (string.IsNullOrWhiteSpace(steamDir))
+            throw new FileNotFoundException("请先选择 Steam 根目录。");
+        string steamExe = Path.Combine(steamDir, "steam.exe");
+        if (!File.Exists(steamExe))
+            throw new FileNotFoundException($"未在 {steamDir} 找到 steam.exe。");
+
+        string lnkPath = string.IsNullOrWhiteSpace(destinationPath) ? DefaultShortcutPath() : destinationPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(lnkPath)!);
+
+        Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
+        if (shellType == null)
+            throw new InvalidOperationException("系统缺少 WScript.Shell 组件，无法创建快捷方式。");
+
+        object? shell = null;
+        object? shortcut = null;
+        try
+        {
+            shell = Activator.CreateInstance(shellType)
+                ?? throw new InvalidOperationException("无法初始化 WScript.Shell。");
+            shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, [lnkPath])
+                ?? throw new InvalidOperationException("无法创建快捷方式对象。");
+            Type scType = shortcut.GetType();
+            scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, [steamExe]);
+            scType.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, ["-noverifyfiles"]);
+            scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, [steamDir]);
+            scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, [steamExe + ",0"]);
+            scType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut,
+                ["使用 -noverifyfiles 启动 Steam（防止启动校验覆盖美化入口）"]);
+            scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+        }
+        finally
+        {
+            if (shortcut != null) Marshal.FinalReleaseComObject(shortcut);
+            if (shell != null) Marshal.FinalReleaseComObject(shell);
+        }
+        return lnkPath;
     }
 }

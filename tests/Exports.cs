@@ -393,6 +393,9 @@ class Exports
         string ui = Directory.CreateDirectory(Path.Combine(steam, "steamui")).FullName;
         File.WriteAllText(Path.Combine(ui, "index.html"), template);
         string first = PackWorkspace.Initialize(root, steam);
+        Check(first == "亮色主题" && Directory.GetDirectories(Path.Combine(root, "packs")).Length == 1,
+            "Only 亮色主题 should be created by default");
+        PackWorkspace.Create(Path.Combine(root, "packs", "Cyber-Blue"), new());
         string pack = Path.Combine(root, "packs", first);
         const string original = ".first { color: navy; }", changed = ".first { color: coral; }";
         const string other = ".second { color: gold; }", script = "document.body.dataset.effect = 'ok';";
@@ -443,7 +446,7 @@ class Exports
         FindText(editor, changed);
         Check(editor.SaveAll(), "Save embedded documents");
         var saved = EffectFiles.Load(pack);
-        Check(saved.Count == 4 && saved.ContainsValue(changed) && saved.ContainsValue(other) && saved.ContainsValue(script),
+        Check(saved.Count == 5 && saved.ContainsValue(changed) && saved.ContainsValue(other) && saved.ContainsValue(script),
             "Both CSS files and the JS file must be saved separately");
         Check(sources.All(p => File.ReadAllText(p.Key) == p.Value), "Imported source files must remain untouched");
 
@@ -481,6 +484,17 @@ class Exports
             """;
         File.WriteAllText(index, template);
         string primary = PackWorkspace.Initialize(root, steam);
+        Check(primary == "亮色主题" && Directory.GetDirectories(Path.Combine(root, "packs")).Length == 1,
+            "Default workspace should contain only 亮色主题");
+        Check(EffectFiles.Load(Path.Combine(root, "packs", primary)).ContainsKey("effects/light-theme.css"),
+            "亮色主题 should expose light-theme.css in effects editor");
+        string lightClone = Path.Combine(temp, "light-clone");
+        PackWorkspace.CopyPack(root, Path.Combine(root, "packs", primary), lightClone);
+        Check(File.Exists(Path.Combine(lightClone, "effects", "light-theme.css")) &&
+            File.Exists(Path.Combine(lightClone, "backgrounds", "light_backdrop.svg")),
+            "Copying 亮色主题 must include effects/light-theme.css and light_backdrop.svg");
+        PackWorkspace.Create(Path.Combine(root, "packs", "Cyber-Blue"), new());
+        PackWorkspace.Create(Path.Combine(root, "packs", "Sakura-Pink"), new());
         string second = "晚霞 & 粉";
         string dir = Path.Combine(root, "packs", second);
         var cfg = new ThemeConfigData { mainBackground = "main.mp4", friendsBackground = "friends.jpg" };
@@ -598,6 +612,35 @@ class Exports
         Reject(() => PackExporter.Export(steam, root, [second], second, temp));
         File.WriteAllText(Path.Combine(ui, "changelist.txt"), "456");
         Reject(() => PackExporter.Export(steam, root, [primary], primary, temp, includeEntry: true));
+        File.WriteAllText(Path.Combine(steam, "steam.exe"), "stub");
+        string shortcutPath = ModePatchManager.CreateDesktopShortcut(steam, Path.Combine(temp, "Steam (美化版).lnk"));
+        Check(File.Exists(shortcutPath) && new FileInfo(shortcutPath).Length > 0, "Desktop shortcut should be created");
+
+        // Bundled installer EXE + merge installation preserving existing packs.
+        string fakeExe = Path.Combine(temp, "stub-installer.exe");
+        File.WriteAllText(fakeExe, "MZ-stub");
+        string withInstaller = PackExporter.Export("", root, [primary], primary, temp,
+            includeEntry: false, includeInstaller: true, installerSourcePath: fakeExe);
+        Check(File.Exists(Path.Combine(withInstaller, "美化包安装器.exe")), "Exported pack must include 美化包安装器.exe");
+        string mergeTarget = Path.Combine(temp, "MergeSteam");
+        Directory.CreateDirectory(Path.Combine(mergeTarget, "steamui"));
+        File.WriteAllText(Path.Combine(mergeTarget, "steamui", "index.html"), template);
+        new SteamImport(mergeTarget, root, "Cyber-Blue", installEntry: true).Publish(new ThemeConfigData());
+        var installed = PackInstaller.InstallFromFolder(withInstaller, mergeTarget, Path.Combine(temp, "MergeBackups"));
+        Check(installed.InstalledNames.SequenceEqual([primary]) && ModePatchManager.HasEntry(mergeTarget),
+            "Installer should succeed and preserve Steam entry");
+        using (var mergedDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(mergeTarget, "steamui", "steam_mh_static", "bundle.json"))))
+        {
+            var mergedNames = mergedDoc.RootElement.GetProperty("packs").EnumerateArray()
+                .Select(p => p.GetProperty("name").GetString()).ToArray();
+            Check(mergedNames.Contains(primary) && mergedNames.Contains("Cyber-Blue"),
+                "Installer merge must keep previously installed packs");
+            string vars = mergedDoc.RootElement.GetProperty("varsCss").GetString() ?? "";
+            Check(vars.Contains("/steam_mh_static/media/live-"), "Installer must hash and rewrite media URLs");
+        }
+        Check(Directory.GetFiles(Path.Combine(mergeTarget, "steamui", "steam_mh_static", "media"), "live-*.svg").Length >= 1,
+            "Installer must copy referenced media into Steam");
+
         Console.WriteLine("PASS: " + temp);
     }
 }

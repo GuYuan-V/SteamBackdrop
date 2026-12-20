@@ -16,9 +16,10 @@
             <Button x:Name="Confirm" Style="{StaticResource PrimaryBtn}" IsDefault="True" Click="Confirm_Click"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <CheckBox x:Name="Installer" Content="附带一键导入/卸载程序（美化包安装器.exe）" IsChecked="True" Margin="0,0,0,6"/>
             <CheckBox x:Name="Entry" Content="包含入口文件 index.html（首次安装用）" Click="Entry_Click"/>
             <TextBlock x:Name="FormatHint" Margin="0,7,0,0" TextWrapping="Wrap" FontSize="12" LineHeight="20" Foreground="#B9C4D2"
-                       Text="默认仅导出 steamui\steam_mh_static，复制到已装有入口的 Steam 后使用。不会覆盖 Steam 原文件，会替换现有美化包清单。"/>
+                       Text="默认仅导出 steamui\steam_mh_static，推荐运行「美化包安装器.exe」合并导入（不会覆盖已有主题）。"/>
         </StackPanel>
         <Border BorderBrush="#363D49" BorderThickness="1" CornerRadius="3" Background="#20232A">
             <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14,8">

@@ -89,6 +89,7 @@ public partial class MainWindow : Window
         RefreshPackComboBox(selected);
         OpenDraft(_activePackName);
         RefreshTemplateStatus();
+        RefreshModeStatus();
         _editTimer.Tick += EditTimer_Tick;
         bool closingAfterSync = false;
         Closing += async (_, e) =>
@@ -153,6 +154,7 @@ public partial class MainWindow : Window
         _steamDir = picker.FolderName;
         _effects?.SetSteamDirectory(_steamDir);
         RefreshTemplateStatus();
+        RefreshModeStatus();
     }
 
     private void RefreshPackComboBox(string selectName)
@@ -661,6 +663,38 @@ public partial class MainWindow : Window
     private void BtnNewPack_Click(object sender, RoutedEventArgs e) => StartDraft(false);
     private void BtnClonePack_Click(object sender, RoutedEventArgs e) => StartDraft(true);
 
+    private void BtnDeletePack_Click(object sender, RoutedEventArgs e)
+    {
+        if (_publishing || _sync != null) return;
+        var drafts = Directory.GetDirectories(_packsRootDir)
+            .Where(dir => File.Exists(Path.Combine(dir, "config.json")))
+            .Select(Path.GetFileName)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .ToList();
+        if (drafts.Count <= 1)
+        {
+            TxtStatus.Text = "至少需要保留一个本地草稿，无法删除最后一个。";
+            return;
+        }
+        if (System.Windows.MessageBox.Show(this,
+            $"确定删除本地草稿「{_activePackName}」吗？\n此操作只删除草稿目录，不会影响已导出或已安装到 Steam 的主题。",
+            "删除草稿", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+        string toDelete = _activePackDir;
+        string deletedName = _activePackName;
+        try
+        {
+            ReleaseEditor();
+            if (Directory.Exists(toDelete)) Directory.Delete(toDelete, true);
+            string next = drafts.First(n => !string.Equals(n, deletedName, StringComparison.OrdinalIgnoreCase))!;
+            RefreshPackComboBox(next);
+            OpenDraft(_activePackName);
+            File.WriteAllText(Path.Combine(_themeRootDir, "last-pack.txt"), _activePackName);
+            TxtStatus.Text = $"已删除草稿「{deletedName}」，当前编辑「{_activePackName}」。";
+        }
+        catch (Exception ex) { TxtStatus.Text = $"删除草稿失败：{ex.Message}"; }
+    }
+
     private void CreateDraft_Click(object sender, RoutedEventArgs e)
     {
         if (_publishing || _sync != null) return;
@@ -838,6 +872,7 @@ public partial class MainWindow : Window
         var dialog = new ExportWindow(CmbPack.Items.Cast<string>(), _activePackName) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         bool includeEntry = dialog.IncludeEntry;
+        bool includeInstaller = dialog.IncludeInstaller;
         if (includeEntry && string.IsNullOrEmpty(_steamDir)) BtnChooseSteam_Click(sender, e);
         if (includeEntry && string.IsNullOrEmpty(_steamDir)) return;
         var picker = new OpenFolderDialog { Title = "选择导出位置，制作器将在此新建一个文件夹" };
@@ -850,7 +885,7 @@ public partial class MainWindow : Window
         {
             var names = dialog.SelectedPacks;
             string destination = picker.FolderName;
-            folder = await Task.Run(() => PackExporter.Export(_steamDir, _themeRootDir, names, _activePackName, destination, includeEntry));
+            folder = await Task.Run(() => PackExporter.Export(_steamDir, _themeRootDir, names, _activePackName, destination, includeEntry, includeInstaller));
         }
         catch (Exception ex)
         {

@@ -135,6 +135,29 @@ test('Steam 内切换、同步、新窗口、恢复和重启记忆', async t => 
   expect(errors).toEqual([]);
 });
 
+test('同默认包重导入/同步保留 Steam 内选择且横向切换条不越界', async t => {
+  const bundle = catalog();
+  const { start, errors } = await fixture(t, bundle);
+  const { main } = await start();
+  await main.setViewportSize({ width: 1200, height: 760 });
+  const switcher = main.locator('#steam-mh-switcher');
+  await switcher.locator('#toggle').click();
+  const box = await switcher.locator('#packs').boundingBox();
+  expect(box.height).toBeLessThanOrEqual(42);
+  expect(box.y + box.height).toBeLessThanOrEqual(70);
+  await switcher.locator('button[data-pack="霞光 & 云"]').click();
+
+  bundle.rev = 'offline-3';
+  const next = await start();
+  await expect(next.main.locator('html')).toHaveCSS('--test-pack', 'pink');
+
+  await selectPack(next.main, '');
+  bundle.rev = 'offline-4';
+  const stillOriginal = await start();
+  await expectOriginal(stillOriginal.main);
+  expect(errors).toEqual([]);
+});
+
 test('快速导入新增包和同名更新，窗口同步且相同视频不重新加载', async t => {
   const bundle = catalog(true);
   const { start, errors, reads } = await fixture(t, bundle);

@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ConfigTool</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>SteamBackdrop</Product>
     <Company>GuYuan-V</Company>
     <Description>SteamBackdrop 美化包制作器</Description>
@@ -22,7 +22,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />
-    <EmbeddedResource Include="../theme_pack/*.js;../theme_pack/*.css;../theme_pack/backgrounds/default_backdrop.svg"
+    <EmbeddedResource Include="../theme_pack/*.js;../theme_pack/*.css;../theme_pack/backgrounds/default_backdrop.svg;../theme_pack/backgrounds/light_backdrop.svg"
                       LogicalName="Backdrop.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

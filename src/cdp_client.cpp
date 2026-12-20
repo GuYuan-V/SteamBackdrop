@@ -329,4 +329,99 @@ bool CdpEvaluateJs(uint16_t port, const std::string& wsPath, const std::string& 
     return ok;
 }
 
+bool CdpEvaluateString(uint16_t port, const std::string& wsPath, const std::string& jsExpression, std::string& outValue) {
+    outValue.clear();
+    if (port == 0 || wsPath.empty()) return false;
+
+    HINTERNET hSession = WinHttpOpen(
+        L"SteamMH/1.0",
+        WINHTTP_ACCESS_TYPE_NO_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0);
+    if (!hSession) return false;
+
+    WinHttpSetTimeouts(hSession, 1500, 1500, 3000, 3000);
+
+    HINTERNET hConnect = WinHttpConnect(hSession, L"127.0.0.1", port, 0);
+    if (!hConnect) {
+        WinHttpCloseHandle(hSession);
+        return false;
+    }
+
+    std::wstring wPath = Utf8ToWide(wsPath);
+    HINTERNET hRequest = WinHttpOpenRequest(
+        hConnect, L"GET", wPath.c_str(), nullptr,
+        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
+    if (!hRequest) {
+        WinHttpCloseHandle(hConnect);
+        WinHttpCloseHandle(hSession);
+        return false;
+    }
+
+    bool ok = false;
+    if (WinHttpSetOption(hRequest, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) &&
+        WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                           WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(hRequest, nullptr)) {
+
+        HINTERNET hWebSocket = WinHttpWebSocketCompleteUpgrade(hRequest, 0);
+        WinHttpCloseHandle(hRequest);
+        hRequest = nullptr;
+
+        if (hWebSocket) {
+            std::string payload =
+                "{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"" +
+                JsonEscape(jsExpression) + "\",\"returnByValue\":true,\"silent\":true}}";
+
+            DWORD sendErr = WinHttpWebSocketSend(
+                hWebSocket,
+                WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+                const_cast<char*>(payload.data()),
+                static_cast<DWORD>(payload.size()));
+
+            if (sendErr == ERROR_SUCCESS) {
+                std::string resp;
+                std::vector<char> buf(16384);
+                constexpr size_t kMaxResponseBytes = 4 * 1024 * 1024;
+                for (int tries = 0; tries < 256; ++tries) {
+                    DWORD bytesRead = 0;
+                    WINHTTP_WEB_SOCKET_BUFFER_TYPE bufType = WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE;
+                    DWORD recvErr = WinHttpWebSocketReceive(
+                        hWebSocket, buf.data(), static_cast<DWORD>(buf.size()), &bytesRead, &bufType);
+                    if (recvErr != ERROR_SUCCESS) break;
+                    if (bufType == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
+                    if (resp.size() + bytesRead > kMaxResponseBytes) break;
+                    resp.append(buf.data(), bytesRead);
+                    if (bufType == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
+                        if (resp.find("\"id\":1") != std::string::npos) {
+                            size_t valKey = resp.find("\"value\"");
+                            if (valKey != std::string::npos) {
+                                size_t pos = resp.find(':', valKey + 7);
+                                if (pos != std::string::npos) {
+                                    ++pos;
+                                    SkipWs(resp, pos);
+                                    if (pos < resp.size() && resp[pos] == '"') {
+                                        ok = ParseJsonString(resp, pos, outValue);
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                        resp.clear();
+                    }
+                }
+            }
+
+            WinHttpWebSocketClose(hWebSocket, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+            WinHttpCloseHandle(hWebSocket);
+        }
+    }
+
+    if (hRequest) WinHttpCloseHandle(hRequest);
+    WinHttpCloseHandle(hConnect);
+    WinHttpCloseHandle(hSession);
+    return ok;
+}
+
 } // namespace steam_mh
