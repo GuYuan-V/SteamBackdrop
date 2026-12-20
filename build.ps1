@@ -10,6 +10,27 @@ $buildTmp = Join-Path $root "build"
 
 New-Item -ItemType Directory -Force -Path $buildTmp, $dist, $distTheme | Out-Null
 
+# Compile build\version.dll BEFORE dotnet publish so it is embedded inside ConfigTool.exe.
+$clang = (Get-Command clang++ -ErrorAction SilentlyContinue).Source
+if (-not $clang) {
+    $clang = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\MartinStorsjo.LLVM-MinGW*" -Recurse -Filter "clang++.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+}
+$builtDll = Join-Path $buildTmp "version.dll"
+if ($clang -and ($Legacy -or -not (Test-Path -LiteralPath $builtDll))) {
+    Write-Host "Compiling version.dll (embedded & proxy loader)..." -ForegroundColor Cyan
+    & $clang -std=c++20 -O2 -shared -static `
+        -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN `
+        (Join-Path $src "version_proxy.S") `
+        (Join-Path $src "dllmain.cpp") `
+        (Join-Path $src "iat_hook.cpp") `
+        (Join-Path $src "cdp_client.cpp") `
+        (Join-Path $src "theme_engine.cpp") `
+        (Join-Path $src "version_proxy.def") `
+        -lwinhttp -lws2_32 -lpsapi `
+        -o $builtDll
+    if ($LASTEXITCODE -ne 0) { throw "Failed to build version.dll" }
+}
+
 Write-Host "Publishing the standalone SteamBackdrop editor..." -ForegroundColor Cyan
 $wpfProj = Join-Path $root "ConfigToolWpf\ConfigToolWpf.csproj"
 $wpfOut  = Join-Path $buildTmp "wpf_pub"
@@ -26,24 +47,13 @@ try {
     Write-Warning "The compatibility copy is in use. Open $editor for the new version."
 }
 if (-not $Legacy) { return }
-Write-Host "Compiling legacy version.dll (x64 proxy + CDP theme loader)..." -ForegroundColor Cyan
-& clang++ -std=c++20 -O2 -shared -static `
-    -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN `
-    (Join-Path $src "version_proxy.S") `
-    (Join-Path $src "dllmain.cpp") `
-    (Join-Path $src "iat_hook.cpp") `
-    (Join-Path $src "cdp_client.cpp") `
-    (Join-Path $src "theme_engine.cpp") `
-    (Join-Path $src "version_proxy.def") `
-    -lwinhttp -lws2_32 -lpsapi `
-    -o (Join-Path $dist "version.dll")
-
-if ($LASTEXITCODE -ne 0) { throw "Failed to build version.dll" }
+if (-not (Test-Path -LiteralPath $builtDll)) { throw "version.dll was not built (clang++ not found)." }
+Copy-Item -LiteralPath $builtDll -Destination (Join-Path $dist "version.dll") -Force
 
 Copy-Item -Path (Join-Path $pack "*") -Destination $distTheme -Recurse -Force
 $loaderDir = Join-Path $distTheme "loader"
 New-Item -ItemType Directory -Force -Path $loaderDir | Out-Null
-Copy-Item -Path (Join-Path $dist "version.dll") -Destination (Join-Path $loaderDir "version.dll") -Force
+Copy-Item -LiteralPath $builtDll -Destination (Join-Path $loaderDir "version.dll") -Force
 
 Write-Host "`nBuild succeeded! Output ready in: $dist" -ForegroundColor Green
 Get-ChildItem -Recurse $dist | Select-Object FullName, Length

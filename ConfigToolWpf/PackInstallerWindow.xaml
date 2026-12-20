@@ -9,7 +9,14 @@
     <DockPanel Margin="20">
         <!-- Title -->
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-            <TextBlock Text="美化包一键安装器" FontSize="17" FontWeight="SemiBold" Foreground="#ECEFF4"/>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="BtnAbout" Content="关于" Style="{StaticResource FlatBtn}"
+                        Padding="12,4" VerticalAlignment="Center"
+                        ToolTip="查看项目信息、相关链接与赞助支持"
+                        Click="BtnAbout_Click"/>
+                <TextBlock Text="美化包一键安装器" FontSize="17" FontWeight="SemiBold" Foreground="#ECEFF4"
+                           VerticalAlignment="Center"/>
+            </DockPanel>
             <TextBlock Text="自动合并到 Steam 现有美化清单，同名主题更新，其他已安装主题全部保留。"
                        FontSize="12" Foreground="#9EAAB8" Margin="0,4,0,0" TextWrapping="Wrap"/>
         </StackPanel>

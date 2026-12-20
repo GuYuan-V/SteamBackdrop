@@ -10,7 +10,7 @@
 2. 按需勾选「创建桌面快捷方式」，也可以从开始菜单打开制作器。安装仅对当前用户生效，安装过程不改动 Steam。
 3. 在 Windows「设置 → 应用」中卸载 SteamBackdrop。草稿、备份和已导入 Steam 的美化包都会保留。如需移除 Steam 美化，可先在制作器中点「卸载美化」。
 
-0.2.2 安装包未做代码签名。可在 PowerShell 中运行 `Get-FileHash .\SteamBackdrop-0.2.2-Setup-x64.exe -Algorithm SHA256`，与同一版本的 `.sha256` 文件核对。制作器内已内置 **「检查更新」**（启动静默检查、一键下载并校验 SHA-256 后自动拉起升级）。若需启用方案 A（同时美化商店与社区网页），可从同一版本下载 `version.dll` 放到 Steam 根目录或 `SteamBackdrop` 目录。
+0.2.3 安装包未做代码签名。可在 PowerShell 中运行 `Get-FileHash .\SteamBackdrop-0.2.3-Setup-x64.exe -Algorithm SHA256`，与同一版本的 `.sha256` 文件核对。0.2.3 已将 `version.dll` 直接内嵌进 `SteamBackdrop.exe`（以及导出的 `美化包安装器.exe`），方案 A（同时美化商店与社区网页）开箱即用，无需手动另下 DLL；「检查更新」与在线升级已收拢在右上角 **「关于」** 窗口内（启动时仍会后台静默检测）。
 
 ## 制作与导出
 

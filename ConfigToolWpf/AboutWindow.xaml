@@ -1,0 +1,84 @@
+<Window x:Class="SteamMhConfigTool.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="关于 SteamBackdrop"
+        Width="720" Height="420" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="#181A1F" Foreground="#E6E9EF"
+        FontFamily="Microsoft YaHei UI, Segoe UI">
+    <Grid Margin="24,22">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="260"/>
+            <ColumnDefinition Width="20"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- LEFT: Brand, Version, Update Check & Links -->
+        <StackPanel Grid.Column="0">
+            <TextBlock Text="SteamBackdrop" FontSize="24" FontWeight="Bold" Foreground="#F0F4F8"/>
+            <TextBlock Text="Developed by GuYuan-V. All rights reserved." FontSize="11.5"
+                       Foreground="#98A4B3" Margin="0,6,0,0" TextWrapping="Wrap"/>
+            <TextBlock x:Name="TxtAboutTagline" Text="本美化包由 SteamBackdrop 导出制作，无需后台常驻即可使用。"
+                       FontSize="12" Foreground="#C4CEDB" Margin="0,12,0,0" TextWrapping="Wrap"
+                       Visibility="Collapsed"/>
+            <StackPanel x:Name="VersionPanel" Orientation="Horizontal" Margin="0,12,0,0">
+                <TextBlock Text="当前版本：" FontSize="13" Foreground="#D0D8E2"/>
+                <TextBlock x:Name="TxtVersion" Text="0.2.2" FontSize="13" FontWeight="SemiBold" Foreground="#F0F4F8"/>
+            </StackPanel>
+
+            <Button x:Name="BtnCheckUpdate" Content="↑  检查更新" Style="{StaticResource PrimaryBtn}"
+                    HorizontalAlignment="Left" Padding="18,7" Margin="0,16,0,0"
+                    Click="BtnCheckUpdate_Click"/>
+            <TextBlock x:Name="TxtUpdateStatus" Text="" FontSize="11.5" Foreground="#9EAAB8"
+                       Margin="0,8,0,0" TextWrapping="Wrap" MinHeight="32"/>
+
+            <TextBlock Text="相关链接" FontSize="15" FontWeight="SemiBold" Foreground="#F0F4F8" Margin="0,14,0,8"/>
+            <TextBlock Margin="0,3">
+                <Hyperlink NavigateUri="https://github.com/GuYuan-V/SteamBackdrop"
+                           Foreground="#8EB8E5" TextDecorations="None" RequestNavigate="Link_RequestNavigate">
+                    项目主页
+                </Hyperlink>
+            </TextBlock>
+            <TextBlock Margin="0,3">
+                <Hyperlink NavigateUri="https://github.com/GuYuan-V/SteamBackdrop/issues"
+                           Foreground="#8EB8E5" TextDecorations="None" RequestNavigate="Link_RequestNavigate">
+                    反馈问题
+                </Hyperlink>
+            </TextBlock>
+            <TextBlock Margin="0,3">
+                <Hyperlink NavigateUri="https://github.com/GuYuan-V/SteamBackdrop/releases"
+                           Foreground="#8EB8E5" TextDecorations="None" RequestNavigate="Link_RequestNavigate">
+                    更新记录
+                </Hyperlink>
+            </TextBlock>
+        </StackPanel>
+
+        <!-- RIGHT: Sponsor QR Codes -->
+        <Border Grid.Column="2" Background="#20232A" BorderBrush="#323743" BorderThickness="1"
+                CornerRadius="3" Padding="16,14" VerticalAlignment="Top">
+            <StackPanel>
+                <TextBlock Text="赞助支持" FontSize="15.5" FontWeight="SemiBold" Foreground="#F0F4F8"/>
+                <TextBlock Text="如果 SteamBackdrop 对你有帮助，欢迎请作者喝杯咖啡，支持持续维护。"
+                           FontSize="11.5" Foreground="#9EAAB8" Margin="0,5,0,14" TextWrapping="Wrap"/>
+                <UniformGrid Columns="2">
+                    <StackPanel HorizontalAlignment="Center" Margin="0,0,8,0">
+                        <Border Background="#FFFFFF" CornerRadius="3" Padding="8" BorderBrush="#D0D7DE" BorderThickness="1">
+                            <Image x:Name="ImgWechat" Width="144" Height="144" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Border>
+                        <TextBlock Text="微信支付" FontSize="12" Foreground="#D0D8E2"
+                                   HorizontalAlignment="Center" Margin="0,7,0,0"/>
+                    </StackPanel>
+                    <StackPanel HorizontalAlignment="Center" Margin="8,0,0,0">
+                        <Border Background="#FFFFFF" CornerRadius="3" Padding="8" BorderBrush="#D0D7DE" BorderThickness="1">
+                            <Image x:Name="ImgAlipay" Width="144" Height="144" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Border>
+                        <TextBlock Text="支付宝" FontSize="12" Foreground="#D0D8E2"
+                                   HorizontalAlignment="Center" Margin="0,7,0,0"/>
+                    </StackPanel>
+                </UniformGrid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

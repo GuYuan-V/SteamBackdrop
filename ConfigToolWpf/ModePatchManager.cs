@@ -136,29 +136,59 @@ public static class ModePatchManager
         return candidates.FirstOrDefault(File.Exists);
     }
 
+    private const string EmbeddedVersionDllResource = "Backdrop.version.dll";
+
+    public static bool HasEmbeddedVersionDll()
+        => typeof(ModePatchManager).Assembly.GetManifestResourceInfo(EmbeddedVersionDllResource) != null;
+
+    public static bool HasAvailableVersionDll(string? extraDir = null)
+        => FindBundledVersionDll(extraDir) != null || HasEmbeddedVersionDll();
+
+    public static byte[]? ReadBundledVersionDllBytes(string? extraDir = null, string? explicitPath = null)
+    {
+        if (!string.IsNullOrEmpty(explicitPath) && File.Exists(explicitPath))
+            return File.ReadAllBytes(explicitPath);
+        if (FindBundledVersionDll(extraDir) is string onDisk)
+            return File.ReadAllBytes(onDisk);
+        using var stream = typeof(ModePatchManager).Assembly.GetManifestResourceStream(EmbeddedVersionDllResource);
+        if (stream == null) return null;
+        using var ms = new MemoryStream();
+        stream.CopyTo(ms);
+        return ms.ToArray();
+    }
+
+    public static bool CopyBundledVersionDll(string destinationPath, string? extraDir = null, string? explicitPath = null)
+    {
+        byte[]? bytes = ReadBundledVersionDllBytes(extraDir, explicitPath);
+        if (bytes == null || bytes.Length == 0) return false;
+        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+        File.WriteAllBytes(destinationPath, bytes);
+        return true;
+    }
+
     private static string FileSha256(string path)
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    public static RunModeApplyResult ApplyRunMode(string steamDir, string backupRoot, bool enableDll, string? bundledDllPath = null)
+    public static RunModeApplyResult ApplyRunMode(string steamDir, string backupRoot, bool enableDll,
+        string? bundledDllPath = null, string? extraDir = null)
     {
         string targetDll = Path.Combine(steamDir, "version.dll");
         if (enableDll)
         {
-            string? src = !string.IsNullOrEmpty(bundledDllPath) && File.Exists(bundledDllPath)
-                ? bundledDllPath
-                : FindBundledVersionDll();
+            byte[]? srcBytes = ReadBundledVersionDllBytes(extraDir, bundledDllPath);
             if (File.Exists(targetDll))
             {
-                if (src == null)
+                if (srcBytes == null)
                     return new RunModeApplyResult(false, false, "保留 Steam 现有 version.dll");
-                if (string.Equals(FileSha256(src), FileSha256(targetDll), StringComparison.OrdinalIgnoreCase))
+                string srcHash = Convert.ToHexString(SHA256.HashData(srcBytes));
+                if (string.Equals(srcHash, FileSha256(targetDll), StringComparison.OrdinalIgnoreCase))
                     return new RunModeApplyResult(false, false, "已启用方案 A（version.dll 已是最新）");
                 try
                 {
-                    File.Copy(src, targetDll, overwrite: true);
+                    File.WriteAllBytes(targetDll, srcBytes);
                     return new RunModeApplyResult(true, true, "已更新方案 A（version.dll）");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -166,9 +196,9 @@ public static class ModePatchManager
                     return new RunModeApplyResult(false, true, "已保留现有 version.dll（Steam 运行中无法覆盖，退出后重试即可更新）");
                 }
             }
-            if (src == null)
+            if (srcBytes == null)
                 throw new FileNotFoundException(@"未找到自带的 version.dll（请确保导出目录包含 loader\version.dll，或改选方案 B）。");
-            File.Copy(src, targetDll, overwrite: true);
+            File.WriteAllBytes(targetDll, srcBytes);
             return new RunModeApplyResult(true, true, "已启用方案 A（version.dll）");
         }
 

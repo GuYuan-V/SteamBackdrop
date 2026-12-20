@@ -91,14 +91,9 @@ public static class PackExporter
             string? src = installerSourcePath ?? Environment.ProcessPath;
             if (!string.IsNullOrEmpty(src) && File.Exists(src))
                 File.Copy(src, Path.Combine(folder, "美化包安装器.exe"), overwrite: true);
-            string? dll = versionDllSourcePath ?? ModePatchManager.FindBundledVersionDll();
-            if (!string.IsNullOrEmpty(dll) && File.Exists(dll))
-            {
-                string loaderDir = Path.Combine(folder, "loader");
-                Directory.CreateDirectory(loaderDir);
-                File.Copy(dll, Path.Combine(loaderDir, "version.dll"), overwrite: true);
-                hasDll = true;
-            }
+            hasDll = ModePatchManager.CopyBundledVersionDll(
+                Path.Combine(folder, "loader", "version.dll"),
+                explicitPath: versionDllSourcePath);
         }
         if (includeGuide || includeInstaller)
         {

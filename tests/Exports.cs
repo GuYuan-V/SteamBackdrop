@@ -701,6 +701,40 @@ class Exports
         catch (InvalidDataException) { mismatchRejected = true; }
         Check(mismatchRejected, "SHA-256 mismatch must throw");
 
+        // Embedded version.dll + QR codes + About/Sponsor windows.
+        Check(ModePatchManager.HasEmbeddedVersionDll(), "ConfigToolWpf must embed Backdrop.version.dll");
+        string extractedDll = Path.Combine(temp, "extracted-version.dll");
+        Check(ModePatchManager.CopyBundledVersionDll(extractedDll) && new FileInfo(extractedDll).Length > 100_000,
+            "Embedded version.dll should extract cleanly");
+        var mz = File.ReadAllBytes(extractedDll);
+        Check(mz[0] == 'M' && mz[1] == 'Z', "Extracted version.dll must be a valid PE binary");
+
+        string embeddedExport = PackExporter.Export("", root, [primary], primary, temp,
+            includeEntry: false, includeInstaller: true, installerSourcePath: fakeExe, includeGuide: true);
+        Check(File.Exists(Path.Combine(embeddedExport, "loader", "version.dll")) &&
+            new FileInfo(Path.Combine(embeddedExport, "loader", "version.dll")).Length == mz.Length,
+            "Export with installer must auto-extract embedded loader\\version.dll");
+
+        var about = new AboutWindow();
+        var wechatImg = (BitmapSource)((Image)about.FindName("ImgWechat")).Source;
+        var alipayImg = (BitmapSource)((Image)about.FindName("ImgAlipay")).Source;
+        Check(wechatImg != null && wechatImg.PixelWidth == 500 && wechatImg.PixelHeight == 500 &&
+            alipayImg != null && alipayImg.PixelWidth == 500 && alipayImg.PixelHeight == 500,
+            "AboutWindow must load both embedded 500x500 sponsor QR codes");
+        Render(about, Path.Combine(temp, "about.png"));
+        about.Close();
+
+        var aboutInstaller = new AboutWindow(showUpdater: false);
+        Check(((Button)aboutInstaller.FindName("BtnCheckUpdate")).Visibility == Visibility.Collapsed &&
+            ((StackPanel)aboutInstaller.FindName("VersionPanel")).Visibility == Visibility.Collapsed,
+            "Installer AboutWindow must hide version and update check");
+        var iwImg = (BitmapSource)((Image)aboutInstaller.FindName("ImgWechat")).Source;
+        var iaImg = (BitmapSource)((Image)aboutInstaller.FindName("ImgAlipay")).Source;
+        Check(iwImg != null && iwImg.PixelWidth == 500 && iaImg != null && iaImg.PixelWidth == 500,
+            "Installer AboutWindow must still load both embedded sponsor QR codes");
+        Render(aboutInstaller, Path.Combine(temp, "about-installer.png"));
+        aboutInstaller.Close();
+
         Console.WriteLine("PASS: " + temp);
     }
 }

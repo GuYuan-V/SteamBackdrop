@@ -63,7 +63,7 @@ public partial class PackInstallerWindow : Window
     {
         bool valid = !string.IsNullOrEmpty(_steamDir) && File.Exists(Path.Combine(_steamDir, "steamui", "index.html"));
         bool steamHasDll = valid && File.Exists(Path.Combine(_steamDir, "version.dll"));
-        string? bundledDll = ModePatchManager.FindBundledVersionDll(_packageDir);
+        bool hasDll = ModePatchManager.HasAvailableVersionDll(_packageDir);
         string tag = SelectedRunModeTag();
 
         string state = !valid
@@ -71,8 +71,8 @@ public partial class PackInstallerWindow : Window
             : (steamHasDll ? "当前 Steam：已启用方案 A（version.dll）" : "当前 Steam：方案 B（零 DLL）");
         if (tag == "dll")
         {
-            string warn = (!steamHasDll && bundledDll == null)
-                ? "\n注意：当前导出目录缺少 loader\\version.dll，请放入该文件或改选方案 B。"
+            string warn = (!steamHasDll && !hasDll)
+                ? "\n注意：未检测到内置或目录中的 version.dll，请放入 loader\\version.dll 或改选方案 B。"
                 : "";
             TxtModeDesc.Text = $"{state}  ·  随 Steam 启动与退出、零多余后台软件，可同时美化 store.steampowered.com 与 steamcommunity.com。{warn}";
         }
@@ -97,7 +97,7 @@ public partial class PackInstallerWindow : Window
         {
             bool prev = _isInitializing;
             _isInitializing = true;
-            bool preferDll = steamHasDll || ModePatchManager.FindBundledVersionDll(_packageDir) != null;
+            bool preferDll = steamHasDll || ModePatchManager.HasAvailableVersionDll(_packageDir);
             CmbRunMode.SelectedIndex = preferDll ? 0 : 1;
             _isInitializing = prev;
             _modeInitialized = true;
@@ -150,11 +150,11 @@ public partial class PackInstallerWindow : Window
         }
 
         bool enableDll = SelectedRunModeTag() == "dll";
-        string? bundledDll = ModePatchManager.FindBundledVersionDll(_packageDir);
+        bool hasDll = ModePatchManager.HasAvailableVersionDll(_packageDir);
         bool steamHasDll = File.Exists(Path.Combine(_steamDir, "version.dll"));
-        if (enableDll && bundledDll == null && !steamHasDll)
+        if (enableDll && !hasDll && !steamHasDll)
         {
-            TxtStatus.Text = @"当前目录缺少 loader\version.dll，无法启用方案 A；请补齐该文件或改选方案 B。";
+            TxtStatus.Text = @"未检测到内置或目录中的 version.dll，无法启用方案 A；请补齐 loader\version.dll 或改选方案 B。";
             System.Windows.MessageBox.Show(this, TxtStatus.Text, "缺少 version.dll",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
@@ -185,7 +185,7 @@ public partial class PackInstallerWindow : Window
             try
             {
                 var modeResult = await Task.Run(() =>
-                    ModePatchManager.ApplyRunMode(_steamDir, _workspace, enableDll, bundledDll));
+                    ModePatchManager.ApplyRunMode(_steamDir, _workspace, enableDll, extraDir: _packageDir));
                 modeNote = modeResult.Note;
                 modeNeedsRestart = modeResult.NeedsRestart;
             }
@@ -254,5 +254,10 @@ public partial class PackInstallerWindow : Window
         {
             TxtStatus.Text = $"创建桌面快捷方式失败：{ex.Message}";
         }
+    }
+
+    private void BtnAbout_Click(object sender, RoutedEventArgs e)
+    {
+        new AboutWindow(showUpdater: false) { Owner = this }.ShowDialog();
     }
 }
