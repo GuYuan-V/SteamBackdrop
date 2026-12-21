@@ -22,6 +22,7 @@ public sealed class ThemeConfigData
     public bool enabled { get; set; } = true;
     public string preset { get; set; } = "cyber-teal";
     public string mainBackground { get; set; } = "default_backdrop.svg";
+    public string storeBackground { get; set; } = "";
     public string friendsBackground { get; set; } = "";
     public string chatBackground { get; set; } = "";
     public string loginBackground { get; set; } = "";
@@ -35,6 +36,7 @@ public sealed class ThemeConfigData
     public int sidebarOpacity { get; set; } = 34;
     public int mainContentBlurPx { get; set; } = 10;
     public int mainContentDarkness { get; set; } = 38;
+    public int storeOpacity { get; set; } = 72;
     public string fontFamily { get; set; } = "Microsoft YaHei UI, Segoe UI, sans-serif";
     public int fontSize { get; set; } = 14;
     public bool themeFriends { get; set; } = true;
@@ -57,6 +59,8 @@ public partial class MainWindow : Window
     private BitmapImage? _capturedRealUi;
     private bool _isPullingLive = false;
     private string _playingVideoPath = "";
+    private readonly AppPreferences _prefs;
+    private bool _prefsReady;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -85,12 +89,20 @@ public partial class MainWindow : Window
         _steamDir = steamDir;
         _themeRootDir = workspace;
         _packsRootDir = Path.Combine(_themeRootDir, "packs");
+        _prefs = AppPreferences.Load(_themeRootDir);
         string selected = PackWorkspace.Initialize(_themeRootDir, _steamDir);
         RefreshPackComboBox(selected);
         OpenDraft(_activePackName);
         RefreshTemplateStatus();
         RefreshModeStatus();
+        ApplyStoredPreferences();
+        // Align the right edge of the "more" menu with its button so it stays inside the window.
+        MoreMenuPopup.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
+            [new System.Windows.Controls.Primitives.CustomPopupPlacement(
+                new System.Windows.Point(targetSize.Width - popupSize.Width, targetSize.Height),
+                System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)];
         _editTimer.Tick += EditTimer_Tick;
+        Loaded += async (_, _) => await RestoreSessionAsync();
         Loaded += async (_, _) => await CheckForUpdatesAsync(silent: true);
         bool closingAfterSync = false;
         Closing += async (_, e) =>
@@ -219,8 +231,10 @@ public partial class MainWindow : Window
         SldSidebarAlpha.Value = Math.Clamp(_cfg.sidebarOpacity, 0, 90);
         SldMainBlur.Value = Math.Clamp(_cfg.mainContentBlurPx, 0, 30);
         SldMainDark.Value = Math.Clamp(_cfg.mainContentDarkness, 0, 90);
+        SldStoreAlpha.Value = Math.Clamp(_cfg.storeOpacity, 0, 95);
         TxtFontFamily.Text = _cfg.fontFamily;
         ChkThemeFriends.IsChecked = _cfg.themeFriends;
+        ChkThemeStore.IsChecked = _cfg.themeStore;
         ChkTransparentSidebar.IsChecked = _cfg.transparentSidebar;
         ChkHideWhatsNew.IsChecked = _cfg.hideWhatsNew;
         ChkOriginal.IsChecked = _cfg.overridesOnly;
@@ -264,10 +278,12 @@ public partial class MainWindow : Window
         _cfg.sidebarOpacity = (int)Math.Round(SldSidebarAlpha.Value);
         _cfg.mainContentBlurPx = (int)Math.Round(SldMainBlur.Value);
         _cfg.mainContentDarkness = (int)Math.Round(SldMainDark.Value);
+        _cfg.storeOpacity = (int)Math.Round(SldStoreAlpha.Value);
         _cfg.fontFamily = string.IsNullOrWhiteSpace(TxtFontFamily.Text)
             ? "Microsoft YaHei UI, Segoe UI, sans-serif"
             : TxtFontFamily.Text.Trim();
         _cfg.themeFriends = ChkThemeFriends.IsChecked == true;
+        _cfg.themeStore = ChkThemeStore.IsChecked == true;
         _cfg.transparentSidebar = ChkTransparentSidebar.IsChecked == true;
         _cfg.hideWhatsNew = ChkHideWhatsNew.IsChecked == true;
         _cfg.overridesOnly = ChkOriginal.IsChecked == true;
@@ -284,11 +300,13 @@ public partial class MainWindow : Window
         _effects?.SetOriginalMode(_cfg.overridesOnly);
         _effects?.SetFriendsMode(_cfg.themeFriends);
         foreach (var section in new UIElement[] { ColorPresets, BlurPresets, WallpaperControls,
-                     TxtFontFamily, ChkTransparentSidebar, ChkHideWhatsNew })
+                     TxtFontFamily, ChkTransparentSidebar, ChkHideWhatsNew, ChkThemeStore })
         {
             section.IsEnabled = !_cfg.overridesOnly;
             section.Opacity = _cfg.overridesOnly ? 0.5 : 1;
         }
+        StoreAlphaPanel.IsEnabled = !_cfg.overridesOnly && _cfg.themeStore;
+        StoreAlphaPanel.Opacity = StoreAlphaPanel.IsEnabled ? 1 : 0.45;
         if (_cfg.overridesOnly)
         {
             TxtBgInfo.Text = "基于 Steam 原版，只应用自定义 CSS 和 JS。壁纸与配色预设已暂停。";
@@ -302,6 +320,7 @@ public partial class MainWindow : Window
         LblSidebarAlpha.Text = $"{_cfg.sidebarOpacity}%";
         LblMainBlur.Text = $"{_cfg.mainContentBlurPx} px";
         LblMainDark.Text = $"{_cfg.mainContentDarkness}%";
+        LblStoreAlpha.Text = $"{_cfg.storeOpacity}%";
 
         MediaColor accent = _cfg.overridesOnly ? MediaColor.FromRgb(26, 159, 255)
             : ParseColor(_cfg.accentColor, MediaColor.FromRgb(57, 197, 187));
@@ -328,7 +347,7 @@ public partial class MainWindow : Window
 
         double blur = original ? 0 : _cfg.mainContentBlurPx * 1.15;
         MiniMainBlurEffect.Radius = blur;
-        byte mcA = (byte)Math.Round(_cfg.mainContentDarkness * 2.55);
+        byte mcA = (byte)Math.Round((_activePage == "store" ? (_cfg.themeStore ? _cfg.storeOpacity : 92) : _cfg.mainContentDarkness) * 2.55);
         var mcBrush = new SolidColorBrush(original ? MediaColor.FromRgb(27, 40, 56) : MediaColor.FromArgb(mcA, 8, 13, 20));
         MiniMainTint.Background = mcBrush;
 
@@ -348,8 +367,14 @@ public partial class MainWindow : Window
         if (showRealPixelOverlay)
         {
             LiveRealUiImage.Source = _capturedRealUi;
-            LiveRealBlurEffect.Radius = original ? 0 : ((_cfg.gameListBlurPx + _cfg.mainContentBlurPx) * 0.5) * 0.85;
-            LiveRealTint.Opacity = original ? 0 : Math.Clamp(_cfg.mainContentDarkness / 220.0, 0.0, 0.45);
+            LiveRealBlurEffect.Radius = original || (_activePage == "store" && !_cfg.themeStore)
+                ? 0
+                : ((_cfg.gameListBlurPx + _cfg.mainContentBlurPx) * 0.5) * 0.85;
+            LiveRealTint.Opacity = original
+                ? 0
+                : _activePage == "store"
+                    ? (_cfg.themeStore ? Math.Clamp(_cfg.storeOpacity / 220.0, 0.0, 0.45) : 0)
+                    : Math.Clamp(_cfg.mainContentDarkness / 220.0, 0.0, 0.45);
         }
 
         byte hdA = (byte)Math.Round(Math.Min(88, _cfg.sidebarOpacity + 16) * 2.55);
@@ -358,7 +383,7 @@ public partial class MainWindow : Window
 
         MiniWhatsNewShelf.Visibility = !original && _cfg.hideWhatsNew ? Visibility.Collapsed : Visibility.Visible;
 
-        MiniMainUi.Visibility     = (!showRealPixelOverlay && _activePage == "main")     ? Visibility.Visible : Visibility.Collapsed;
+        MiniMainUi.Visibility     = (!showRealPixelOverlay && (_activePage == "main" || _activePage == "store")) ? Visibility.Visible : Visibility.Collapsed;
         MiniFriendsUi.Visibility  = (!showRealPixelOverlay && _activePage == "friends")  ? Visibility.Visible : Visibility.Collapsed;
         MiniChatUi.Visibility     = (!showRealPixelOverlay && _activePage == "chat")     ? Visibility.Visible : Visibility.Collapsed;
         MiniLoginUi.Visibility    = (!showRealPixelOverlay && _activePage == "login")    ? Visibility.Visible : Visibility.Collapsed;
@@ -396,6 +421,7 @@ public partial class MainWindow : Window
 
         (string slotVal, string modeLabel) = _activePage switch
         {
+            "store"    => (_cfg.storeBackground, "商店/社区背景"),
             "friends"  => (_cfg.friendsBackground, "好友列表背景"),
             "chat"     => (!string.IsNullOrWhiteSpace(_cfg.chatBackground) ? _cfg.chatBackground : _cfg.friendsBackground, "聊天窗口背景"),
             "login"    => (_cfg.loginBackground, "登录界面背景"),
@@ -571,6 +597,7 @@ public partial class MainWindow : Window
 
         switch (_activePage)
         {
+            case "store":    _cfg.storeBackground = fileName; break;
             case "friends":  _cfg.friendsBackground = fileName; break;
             case "chat":     _cfg.chatBackground = fileName; break;
             case "login":    _cfg.loginBackground = fileName; break;
@@ -664,8 +691,94 @@ public partial class MainWindow : Window
     private void BtnNewPack_Click(object sender, RoutedEventArgs e) => StartDraft(false);
     private void BtnClonePack_Click(object sender, RoutedEventArgs e) => StartDraft(true);
 
+    private void BtnDraftMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (_publishing || _sync != null) return;
+        DraftMenuPopup.IsOpen = !DraftMenuPopup.IsOpen;
+    }
+
+    private void BtnMore_Click(object sender, RoutedEventArgs e)
+        => MoreMenuPopup.IsOpen = !MoreMenuPopup.IsOpen;
+
+    // Close a popup menu after any of its items has been clicked.
+    private void Menu_ItemClick(object sender, RoutedEventArgs e) => CloseMenus();
+
+    private void CloseMenus()
+    {
+        DraftMenuPopup.IsOpen = false;
+        MoreMenuPopup.IsOpen = false;
+    }
+
+    private async void ImportDraftFolder_Click(object sender, RoutedEventArgs e)
+    {
+        CloseMenus();
+        var picker = new OpenFolderDialog
+        {
+            Title = "选择美化包文件夹（包含 bundle.json、steamui\\steam_mh_static 或 config.json）"
+        };
+        if (picker.ShowDialog(this) != true) return;
+        await RunImportDraftAsync(picker.FolderName);
+    }
+
+    private async void ImportDraftFile_Click(object sender, RoutedEventArgs e)
+    {
+        CloseMenus();
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择美化包压缩包或清单文件",
+            Filter = "美化包 (*.zip;bundle.json;config.json)|*.zip;bundle.json;config.json|ZIP 压缩包 (*.zip)|*.zip|清单文件 (bundle.json;config.json)|bundle.json;config.json|所有文件 (*.*)|*.*"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        await RunImportDraftAsync(dlg.FileName);
+    }
+
+    private async void ImportDraftFromSteam_Click(object sender, RoutedEventArgs e)
+    {
+        CloseMenus();
+        if (string.IsNullOrEmpty(_steamDir)) BtnChooseSteam_Click(sender, e);
+        if (string.IsNullOrEmpty(_steamDir)) return;
+        string bundle = Path.Combine(_steamDir, "steamui", "steam_mh_static", "bundle.json");
+        if (!File.Exists(bundle))
+        {
+            TxtStatus.Text = @"当前 Steam 目录未找到已安装的美化包清单（steamui\steam_mh_static\bundle.json）。";
+            System.Windows.MessageBox.Show(this, TxtStatus.Text, "无法导入", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        await RunImportDraftAsync(bundle);
+    }
+
+    private async Task RunImportDraftAsync(string sourcePath)
+    {
+        if (_publishing || _sync != null) return;
+        if (!TrySaveAll()) return;
+
+        IsEnabled = false;
+        TxtStatus.Text = "正在导入美化包到本地草稿…";
+        try
+        {
+            var res = await Task.Run(() => DraftImporter.ImportFromPath(sourcePath, _themeRootDir));
+            RefreshPackComboBox(res.PrimaryName);
+            OpenDraft(res.PrimaryName);
+            TxtStatus.Text = res.ImportedNames.Length == 1
+                ? $"已导入为本地草稿「{res.PrimaryName}」，现在可以自由修改。"
+                : $"已导入 {res.ImportedNames.Length} 个本地草稿：{string.Join("、", res.ImportedNames)}（当前编辑「{res.PrimaryName}」）。";
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("DraftImport", $"UI import failed source={sourcePath}", ex);
+            TxtStatus.Text = $"导入草稿失败：{ex.Message}";
+            System.Windows.MessageBox.Show(this, ex.Message, "导入美化包失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            IsEnabled = true;
+            UpdateEditingControls();
+        }
+    }
+
     private void BtnDeletePack_Click(object sender, RoutedEventArgs e)
     {
+        CloseMenus();
         if (_publishing || _sync != null) return;
         var drafts = Directory.GetDirectories(_packsRootDir)
             .Where(dir => File.Exists(Path.Combine(dir, "config.json")))
@@ -751,6 +864,11 @@ public partial class MainWindow : Window
     private async void ChkUseLiveCapture_Changed(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
+        if (_prefsReady)
+        {
+            _prefs.useLiveCapture = ChkUseLiveCapture.IsChecked == true;
+            SavePrefs();
+        }
         if (ChkUseLiveCapture.IsChecked == true && _capturedRealUi == null)
         {
             await RefreshLiveSteamPreviewAsync(allowAutoOpen: true);
@@ -797,6 +915,7 @@ public partial class MainWindow : Window
     {
         switch (_activePage)
         {
+            case "store":    _cfg.storeBackground = ""; break;
             case "friends":  _cfg.friendsBackground = ""; break;
             case "chat":     _cfg.chatBackground = ""; break;
             case "login":    _cfg.loginBackground = ""; break;
@@ -909,15 +1028,21 @@ public partial class MainWindow : Window
     {
         // Text dragging and selection inside the code editor stay with WPF.
         if (e.Data.GetData(WpfDataFormats.FileDrop) is not string[] files) return;
-        bool accept = files.Any(IsEffectSource) || (!_cfg.overridesOnly && files.Any(PackExporter.IsMedia));
+        bool acceptPackage = !_publishing && _sync == null && files.Length > 0 && DraftImporter.CanAcceptDropPath(files[0]);
+        bool accept = acceptPackage || files.Any(IsEffectSource) || (!_cfg.overridesOnly && files.Any(PackExporter.IsMedia));
         e.Effects = accept ? WpfDragDropEffects.Copy : WpfDragDropEffects.None;
         e.Handled = true;
     }
 
-    private void Window_Drop(object sender, WpfDragEventArgs e)
+    private async void Window_Drop(object sender, WpfDragEventArgs e)
     {
         if (e.Data.GetData(WpfDataFormats.FileDrop) is not string[] files || files.Length == 0) return;
         e.Handled = true;
+        if (!_publishing && _sync == null && DraftImporter.CanAcceptDropPath(files[0]))
+        {
+            await RunImportDraftAsync(files[0]);
+            return;
+        }
         if (files.Any(IsEffectSource))
         {
             SwitchEditor(true);

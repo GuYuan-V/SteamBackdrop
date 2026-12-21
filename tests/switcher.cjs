@@ -348,3 +348,44 @@ test('样式选取匹配宿主规则、隔离私人内容，并在原版下可�
   expect(await shared.evaluate(() => window.copies)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('Steam 内日志面板展示、切换记录、复制与清空', async t => {
+  const bundle = catalog();
+  const { start, errors } = await fixture(t, bundle);
+  const { main } = await start();
+  await main.evaluate(() => {
+    window.logCopies = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.logCopies.push(text); } }
+    });
+  });
+
+  const switcher = main.locator('#steam-mh-switcher');
+  await switcher.locator('#toggle').click();
+  await switcher.locator('#show-logs').click();
+
+  const viewer = main.locator('#steam-mh-log-viewer');
+  await expect(viewer).toBeVisible();
+  await expect(viewer.locator('#log-meta')).toContainText('海风');
+  const initialLogs = await viewer.locator('#log-text').inputValue();
+  expect(initialLogs).toMatch(/\[\d{2}:\d{2}:\d{2}\.\d{3}\] \[INFO\]/);
+  expect(initialLogs).toContain('selected="海风"');
+
+  await selectPack(main, '霞光 & 云');
+  await viewer.locator('#refresh-logs').click();
+  await expect(viewer.locator('#log-meta')).toContainText('霞光 & 云');
+  expect(await viewer.locator('#log-text').inputValue()).toContain('selected="霞光 & 云"');
+
+  await viewer.locator('#copy-logs').click();
+  await expect(viewer.locator('#log-status')).toContainText('已复制');
+  const copied = await main.evaluate(() => window.logCopies);
+  expect(copied.length).toBe(1);
+  expect(copied[0]).toContain('霞光 & 云');
+
+  await viewer.locator('#clear-logs').click();
+  await expect(viewer.locator('#log-text')).toHaveValue('（暂无日志记录）');
+
+  await main.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

@@ -10,10 +10,16 @@
         <!-- Title -->
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
             <DockPanel>
-                <Button DockPanel.Dock="Right" x:Name="BtnAbout" Content="关于" Style="{StaticResource FlatBtn}"
-                        Padding="12,4" VerticalAlignment="Center"
-                        ToolTip="查看项目信息、相关链接与赞助支持"
-                        Click="BtnAbout_Click"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnExportLogs" Content="导出日志…" Style="{StaticResource FlatBtn}"
+                            Padding="10,4" Margin="0,0,6,0"
+                            ToolTip="一键打包导出安装器日志、软件日志与 Steam 运行日志（.zip）"
+                            Click="BtnExportLogs_Click"/>
+                    <Button x:Name="BtnAbout" Content="关于" Style="{StaticResource FlatBtn}"
+                            Padding="12,4"
+                            ToolTip="查看项目信息、相关链接与赞助支持"
+                            Click="BtnAbout_Click"/>
+                </StackPanel>
                 <TextBlock Text="美化包一键安装器" FontSize="17" FontWeight="SemiBold" Foreground="#ECEFF4"
                            VerticalAlignment="Center"/>
             </DockPanel>

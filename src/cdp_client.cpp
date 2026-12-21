@@ -257,7 +257,7 @@ bool CdpEvaluateJs(uint16_t port, const std::string& wsPath, const std::string& 
         0);
     if (!hSession) return false;
 
-    WinHttpSetTimeouts(hSession, 1500, 1500, 3000, 3000);
+    WinHttpSetTimeouts(hSession, 1500, 3000, 8000, 8000);
 
     HINTERNET hConnect = WinHttpConnect(hSession, L"127.0.0.1", port, 0);
     if (!hConnect) {
@@ -341,7 +341,7 @@ bool CdpEvaluateString(uint16_t port, const std::string& wsPath, const std::stri
         0);
     if (!hSession) return false;
 
-    WinHttpSetTimeouts(hSession, 1500, 1500, 3000, 3000);
+    WinHttpSetTimeouts(hSession, 1500, 3000, 8000, 8000);
 
     HINTERNET hConnect = WinHttpConnect(hSession, L"127.0.0.1", port, 0);
     if (!hConnect) {

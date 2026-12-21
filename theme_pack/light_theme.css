@@ -661,21 +661,40 @@ html.smh-enabled .DialogButton.Primary * {
  * Steam 商店 & 社区网页亮色主题（仅 version.dll 模式生效）
  * 保持游戏截图、封面、头像、促销折扣徽章原始色彩
  * ============================================================ */
-html.smh-enabled.smh-store,
-html.smh-enabled.smh-store body,
-html.smh-enabled.smh-store body.v6,
-html.smh-enabled.smh-store body.flat_page,
-html.smh-enabled.smh-store body.responsive_page,
-html.smh-enabled.smh-store .responsive_page_frame,
-html.smh-enabled.smh-store .responsive_page_content,
-html.smh-enabled.smh-store .page_content_ctn,
-html.smh-enabled.smh-store .home_page_body_ctn,
-html.smh-enabled.smh-store .home_page_content,
-html.smh-enabled.smh-store .page_background_holder {
+html.smh-enabled.smh-store.smh-store-bg #smh-bg-layer {
+  background-image: var(--smh-bg-store, var(--smh-bg-main)) !important;
+}
+
+html.smh-enabled.smh-store:not(.smh-store-bg),
+html.smh-enabled.smh-store:not(.smh-store-bg) body {
   background-color: #f3f6fb !important;
   background-image: linear-gradient(180deg, #f8fafd 0%, #eef3fa 100%) !important;
   color: #182230 !important;
   color-scheme: light !important;
+}
+
+html.smh-enabled.smh-store.smh-store-bg,
+html.smh-enabled.smh-store.smh-store-bg body,
+html.smh-enabled.smh-store.smh-store-bg body.v6,
+html.smh-enabled.smh-store.smh-store-bg body.flat_page,
+html.smh-enabled.smh-store.smh-store-bg body.responsive_page,
+html.smh-enabled.smh-store.smh-store-bg .responsive_page_frame,
+html.smh-enabled.smh-store.smh-store-bg .responsive_page_content,
+html.smh-enabled.smh-store.smh-store-bg .page_content_ctn,
+html.smh-enabled.smh-store.smh-store-bg .home_page_body_ctn,
+html.smh-enabled.smh-store.smh-store-bg .home_page_content,
+html.smh-enabled.smh-store.smh-store-bg .responsive_page_template_content,
+html.smh-enabled.smh-store.smh-store-bg .page_background_holder {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  color: #182230 !important;
+  color-scheme: light !important;
+}
+
+html.smh-enabled.smh-store.smh-store-bg body > *:not(#smh-bg-layer) {
+  position: relative;
+  z-index: 1;
 }
 
 /* 顶栏、导航与子菜单 */
@@ -743,21 +762,22 @@ html.smh-enabled.smh-store .profile_page,
 html.smh-enabled.smh-store .profile_header_bg,
 html.smh-enabled.smh-store .profile_customization,
 html.smh-enabled.smh-store .profile_customization_block {
-  background: #ffffff !important;
+  background: rgba(255, 255, 255, var(--smh-store-alpha, var(--smh-maincontent-alpha, 0.86))) !important;
   background-image: none !important;
+  backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(115%) !important;
   border-color: #d6e0ec !important;
   color: #182230 !important;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
 }
 
-html.smh-enabled.smh-store .apphub_background,
-html.smh-enabled.smh-store .apphub_HomeHeaderContent,
-html.smh-enabled.smh-store .community_home_header_bg,
-html.smh-enabled.smh-store .community_home_sort_options,
-html.smh-enabled.smh-store .apphub_ContentFilter,
-html.smh-enabled.smh-store .workshop_home_content_inner,
-html.smh-enabled.smh-store .home_page_gutter {
-  background: #f3f6fb !important;
+html.smh-enabled.smh-store.smh-store-bg .apphub_background,
+html.smh-enabled.smh-store.smh-store-bg .apphub_HomeHeaderContent,
+html.smh-enabled.smh-store.smh-store-bg .community_home_header_bg,
+html.smh-enabled.smh-store.smh-store-bg .community_home_sort_options,
+html.smh-enabled.smh-store.smh-store-bg .apphub_ContentFilter,
+html.smh-enabled.smh-store.smh-store-bg .workshop_home_content_inner,
+html.smh-enabled.smh-store.smh-store-bg .home_page_gutter {
+  background: transparent !important;
   background-image: none !important;
   color: #182230 !important;
 }
@@ -933,8 +953,9 @@ html.smh-enabled.smh-store .workshopItemControlsCtn,
 html.smh-enabled.smh-store .workshopBrowsePaging,
 html.smh-enabled.smh-store .commentthread_area,
 html.smh-enabled.smh-store .commentthread_entry {
-  background: #ffffff !important;
+  background: rgba(255, 255, 255, var(--smh-store-alpha, var(--smh-maincontent-alpha, 0.86))) !important;
   background-image: none !important;
+  backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(115%) !important;
   border: 1px solid #d6e0ec !important;
   color: #182230 !important;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;

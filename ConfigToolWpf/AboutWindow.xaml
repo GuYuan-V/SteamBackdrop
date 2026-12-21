@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="关于 SteamBackdrop"
-        Width="720" Height="420" ResizeMode="NoResize"
+        Width="720" Height="490" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         Background="#181A1F" Foreground="#E6E9EF"
         FontFamily="Microsoft YaHei UI, Segoe UI">
@@ -49,6 +49,24 @@
                 <Hyperlink NavigateUri="https://github.com/GuYuan-V/SteamBackdrop/releases"
                            Foreground="#8EB8E5" TextDecorations="None" RequestNavigate="Link_RequestNavigate">
                     更新记录
+                </Hyperlink>
+            </TextBlock>
+            <TextBlock Margin="0,3">
+                <Hyperlink x:Name="LnkAppLog"
+                           Foreground="#8EB8E5" TextDecorations="None" Click="LnkAppLog_Click">
+                    打开软件日志
+                </Hyperlink>
+            </TextBlock>
+            <TextBlock Margin="0,3">
+                <Hyperlink x:Name="LnkSteamLog"
+                           Foreground="#8EB8E5" TextDecorations="None" Click="LnkSteamLog_Click">
+                    打开 Steam 美化日志
+                </Hyperlink>
+            </TextBlock>
+            <TextBlock Margin="0,3">
+                <Hyperlink x:Name="LnkExportLogs"
+                           Foreground="#8EB8E5" TextDecorations="None" Click="LnkExportLogs_Click">
+                    导出诊断日志包…
                 </Hyperlink>
             </TextBlock>
         </StackPanel>

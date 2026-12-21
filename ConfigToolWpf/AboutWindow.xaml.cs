@@ -11,6 +11,7 @@ namespace SteamMhConfigTool;
 public partial class AboutWindow : Window
 {
     private readonly Func<bool>? _beforeUpgradeClose;
+    private readonly string? _steamDir;
     private ReleaseInfo? _availableUpdate;
     private bool _checking;
 
@@ -32,11 +33,12 @@ public partial class AboutWindow : Window
         catch { }
     }
 
-    public AboutWindow(ReleaseInfo? knownUpdate = null, Func<bool>? beforeUpgradeClose = null, bool showUpdater = true)
+    public AboutWindow(ReleaseInfo? knownUpdate = null, Func<bool>? beforeUpgradeClose = null, bool showUpdater = true, string? steamDir = null)
     {
         InitializeComponent();
         _availableUpdate = knownUpdate;
         _beforeUpgradeClose = beforeUpgradeClose;
+        _steamDir = steamDir;
 
         string current = AppUpdater.CurrentVersion().ToString(3);
         TxtVersion.Text = current;
@@ -78,8 +80,72 @@ public partial class AboutWindow : Window
         {
             Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
         }
-        catch { }
+        catch (Exception ex)
+        {
+            AppLogger.Warn("UI", $"Failed to open link {e.Uri.AbsoluteUri}", ex);
+        }
         e.Handled = true;
+    }
+
+    private void LnkAppLog_Click(object sender, RoutedEventArgs e)
+    {
+        AppLogger.Info("UI", "Open app log folder");
+        AppLogger.OpenAppLogFolder();
+    }
+
+    private void LnkSteamLog_Click(object sender, RoutedEventArgs e)
+    {
+        string dir = !string.IsNullOrWhiteSpace(_steamDir)
+            ? _steamDir!
+            : ModePatchManager.DetectSteamDir(AppContext.BaseDirectory);
+        AppLogger.Info("UI", $"Open Steam log requested steamDir={dir}");
+        if (!AppLogger.OpenSteamLog(dir))
+        {
+            System.Windows.MessageBox.Show(this,
+                "未找到方案 A（version.dll）的磁盘日志文件（steamui\\steam_mh_static\\steam_mh.log）。\n\n" +
+                "若使用方案 B 或想看实时加载日志，可在 Steam 顶部点击「美化包 → 日志」。",
+                "未找到 Steam 日志文件", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    private async void LnkExportLogs_Click(object sender, RoutedEventArgs e)
+    {
+        string dir = !string.IsNullOrWhiteSpace(_steamDir)
+            ? _steamDir!
+            : ModePatchManager.DetectSteamDir(AppContext.BaseDirectory);
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出诊断日志包",
+            Filter = "ZIP 诊断日志包 (*.zip)|*.zip",
+            DefaultExt = ".zip",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            FileName = AppLogger.DefaultDiagnosticZipName()
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        LnkExportLogs.IsEnabled = false;
+        try
+        {
+            var res = await AppLogger.ExportDiagnosticZipAsync(
+                dlg.FileName, dir, packageDir: null, sourceLabel: "AboutWindow");
+            string liveNote = res.IncludedLiveSteamJs ? "已包含 Steam 实时 JS 日志" : "未连上运行中的 Steam（已导出全部本地日志）";
+            if (System.Windows.MessageBox.Show(this,
+                $"诊断日志包已导出：\n{res.ZipPath}\n\n共打包 {res.FileCount} 个文件（{liveNote}）。\n\n是否在资源管理器中打开所在位置？",
+                "导出日志完成", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes) == MessageBoxResult.Yes)
+            {
+                AppLogger.RevealFileInExplorer(res.ZipPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("UI", "LnkExportLogs_Click failed", ex);
+            System.Windows.MessageBox.Show(this, $"导出诊断日志包失败：{ex.Message}", "导出失败",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            LnkExportLogs.IsEnabled = true;
+        }
     }
 
     private async void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)

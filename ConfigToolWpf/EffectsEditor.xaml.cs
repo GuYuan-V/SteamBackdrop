@@ -436,6 +436,73 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
         Status.Text = "已添加渐变 CSS 和上浮光点 JS，按 Ctrl+S 保存两个文件。";
     }
 
+    private void PickHelp_Click(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(Window.GetWindow(this),
+            "1. 商店 / 社区网页元素：\n" +
+            "   启用方案 A（version.dll）并重开 Steam 后，在 Steam 主窗口顶部点「美化包 → 选取样式」，直接移到商店/社区页单击即可选取；复制后回这里点「粘贴选取样式」逐项修改。\n\n" +
+            "2. 下拉菜单 / 悬停态（一点击就收起的元素）：\n" +
+            "   开启「选取样式」后，先把鼠标停在目标元素上，直接按 F2 冻结捕获（不会触发点击关闭菜单）；要改悬停效果可在选择器末尾加 :hover。\n\n" +
+            "3. 还是找不到 / 无法选中时：\n" +
+            "   - 客户端界面：点顶部「原版样式」，按区域或关键词搜索 Steam 原版 CSS；\n" +
+            "   - 商店 / 社区网页：点左侧「商店/社区模板」，直接编辑常用选择器（作用域前缀 html.smh-enabled.smh-store）；\n" +
+            "   - 商店/社区背景透明：切回「外观设置」调低「右侧主内容暗度」即可看到壁纸透出。",
+            "选取不到样式怎么办？",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+    }
+
+    private void StoreTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        ShowCode();
+        NewFileBar.Visibility = Visibility.Collapsed;
+        string path = UniqueName("store-community", ".css");
+        AddDocument(path, """
+            /* 商店与社区网页常用样式模板（仅方案 A / version.dll 生效）
+             * 提示：商店/社区受浏览器跨域限制，所有规则均需以 html.smh-enabled.smh-store 开头。
+             */
+
+            /* 1. 页面背景与壁纸层（在「外观设置」里换图并调低主内容暗度即可看到透出） */
+            html.smh-enabled.smh-store #smh-bg-layer {
+              background-image: var(--smh-bg-main) !important;
+            }
+            html.smh-enabled.smh-store,
+            html.smh-enabled.smh-store body,
+            html.smh-enabled.smh-store .responsive_page_frame,
+            html.smh-enabled.smh-store .responsive_page_content,
+            html.smh-enabled.smh-store .home_page_body_ctn,
+            html.smh-enabled.smh-store .home_page_content,
+            html.smh-enabled.smh-store .page_background_holder {
+              background: transparent !important;
+              background-image: none !important;
+            }
+
+            /* 2. 顶部导航与页脚 */
+            html.smh-enabled.smh-store #global_header,
+            html.smh-enabled.smh-store .store_nav,
+            html.smh-enabled.smh-store #footer {
+              /* background: rgba(15, 23, 42, 0.72) !important; */
+              /* backdrop-filter: blur(12px) !important; */
+            }
+
+            /* 3. 卡片、列表与创意工坊面板 */
+            html.smh-enabled.smh-store .home_ctn,
+            html.smh-enabled.smh-store .tab_item,
+            html.smh-enabled.smh-store .apphub_Card,
+            html.smh-enabled.smh-store .detailBox,
+            html.smh-enabled.smh-store .panel {
+              /* background: rgba(15, 23, 42, 0.65) !important; */
+              /* border-radius: 6px !important; */
+            }
+
+            /* 4. 链接与悬停态（取消注释并修改颜色） */
+            html.smh-enabled.smh-store a:hover {
+              /* color: var(--smh-accent-hover) !important; */
+            }
+            """, true);
+        Status.Text = $"已新建「{path}」。取消注释修改属性并按 Ctrl+S 保存（需方案 A 生效）。";
+    }
+
     public bool SaveAll(bool automatic = false)
     {
         try
@@ -477,6 +544,11 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
     }
 
     private void AutoSave_Checked(object sender, RoutedEventArgs e) => SchedulePreview();
+
+    // Raised only for user clicks, so automatic unchecking after an error is not remembered.
+    public event Action<bool>? AutoSaveToggled;
+    private void AutoSave_Click(object sender, RoutedEventArgs e) => AutoSaveToggled?.Invoke(AutoSave.IsChecked == true);
+    public void SetAutoSave(bool enabled) => AutoSave.IsChecked = enabled;
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
         if (_closed) return;

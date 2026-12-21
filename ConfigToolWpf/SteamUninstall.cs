@@ -172,6 +172,7 @@ public sealed class SteamUninstall
             }
             throw new IOException($"卸载失败，已还原改动。{ex.Message}", ex);
         }
+        AppLogger.Info("Uninstall", $"Removed target={(name ?? "<ALL>")} steam={steam} archived={archive.Count} backup={backup}");
         return backup;
     }
 }

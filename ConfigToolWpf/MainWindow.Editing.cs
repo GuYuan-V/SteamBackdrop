@@ -41,6 +41,90 @@ public partial class MainWindow
     private void BtnEffects_Click(object sender, RoutedEventArgs e) => SwitchEditor(true);
     private void BtnAppearance_Click(object sender, RoutedEventArgs e) => SwitchEditor(false);
 
+    private void BtnNavInstall_Click(object sender, RoutedEventArgs e)
+    {
+        // Leave the editor through the normal path so unsaved tabs are kept, then show the install page.
+        SwitchEditor(false);
+        AppearancePanel.Visibility = BtnReset.Visibility = Visibility.Collapsed;
+        InstallPanel.Visibility = Visibility.Visible;
+        StopPreviewVideo();
+        SetActiveNav(BtnNavInstall);
+        RefreshTemplateStatus();
+        RefreshModeStatus();
+        RememberPage("install");
+    }
+
+    // ==================== Remembered UI preferences ====================
+
+    private void SavePrefs() => _prefs.Save(_themeRootDir);
+
+    private void RememberPage(string page)
+    {
+        if (!_prefsReady || _prefs.lastPage == page) return;
+        _prefs.lastPage = page;
+        SavePrefs();
+    }
+
+    private void RememberSync()
+    {
+        if (!_prefsReady) return;
+        bool on = _sync != null;
+        if (_prefs.autoSync == on) return;
+        _prefs.autoSync = on;
+        SavePrefs();
+    }
+
+    private void ApplyStoredPreferences()
+    {
+        ColorPresets.IsExpanded = _prefs.colorExpanded;
+        BlurPresets.IsExpanded = _prefs.blurExpanded;
+        OptionsSection.IsExpanded = _prefs.optionsExpanded;
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+        ChkUseLiveCapture.IsChecked = _prefs.useLiveCapture;
+        _isInitializing = prevInit;
+        _prefsReady = true;
+    }
+
+    private void Section_ExpandedChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_prefsReady || !ReferenceEquals(e.OriginalSource, sender)) return;
+        _prefs.colorExpanded = ColorPresets.IsExpanded;
+        _prefs.blurExpanded = BlurPresets.IsExpanded;
+        _prefs.optionsExpanded = OptionsSection.IsExpanded;
+        SavePrefs();
+    }
+
+    // Runs once the window is shown: reopen the last page, live preview and real-time sync.
+    private async Task RestoreSessionAsync()
+    {
+        try
+        {
+            if (_prefs.lastPage == "effects") SwitchEditor(true);
+            else if (_prefs.lastPage == "install") BtnNavInstall_Click(this, new RoutedEventArgs());
+            if (ChkUseLiveCapture.IsChecked == true) await RefreshLiveSteamPreviewAsync(allowAutoOpen: false);
+            if (_prefs.autoSync && _sync == null && !_publishing) await StartImport(true, resume: true);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn("Prefs", "Failed to restore previous session", ex);
+        }
+    }
+
+    private void SetActiveNav(System.Windows.Controls.Button active)
+    {
+        foreach (var nav in new[] { BtnAppearance, BtnEffects, BtnNavInstall })
+            nav.Style = (Style)FindResource(nav == active ? "NavBtnActive" : "NavBtn");
+    }
+
+    private void SetUpdateBadge(Version? version)
+    {
+        bool has = version != null && version > AppUpdater.CurrentVersion();
+        BtnAbout.Content = has ? $"关于 · 新版 v{version!.ToString(3)}" : "关于";
+        BtnMore.Content = has ? "有新版本  ⋯" : "⋯";
+        BtnMore.Style = (Style)FindResource(has ? "PrimaryBtn" : "FlatBtn");
+    }
+
     private void ReleaseEditor()
     {
         _effects?.Dispose();
@@ -66,6 +150,13 @@ public partial class MainWindow
                     _effects.SyncRequested += async () =>
                     {
                         if (!_publishing && _sync == null) await StartImport(true);
+                        RememberSync();
+                    };
+                    _effects.SetAutoSave(_prefs.effectsAutoSave);
+                    _effects.AutoSaveToggled += enabled =>
+                    {
+                        _prefs.effectsAutoSave = enabled;
+                        SavePrefs();
                     };
                     EditorHost.Content = _effects;
                     if (_cfg.overridesOnly) _effects.ShowOriginalStyles();
@@ -76,17 +167,19 @@ public partial class MainWindow
             }
             catch (Exception ex)
             {
+                AppLogger.Error("Editor", "Failed to load EffectsEditor", ex);
                 TxtStatus.Text = $"无法载入效果编辑器：{ex.Message}";
                 editing = false;
             }
         }
         EditorHost.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
         AppearancePanel.Visibility = BtnReset.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
-        BtnEffects.Style = (Style)FindResource(editing ? "PrimaryBtn" : "FlatBtn");
-        BtnAppearance.Style = (Style)FindResource(editing ? "FlatBtn" : "PrimaryBtn");
+        InstallPanel.Visibility = Visibility.Collapsed;
+        SetActiveNav(editing ? BtnEffects : BtnAppearance);
         BtnSave.Content = editing ? "全部保存   Ctrl+S" : "保存草稿   Ctrl+S";
         if (!editing) UpdatePreview();
         UpdateEditingControls();
+        RememberPage(editing ? "effects" : "appearance");
     }
 
     private bool TrySaveAll()
@@ -249,12 +342,14 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            AppLogger.Warn("Mode", "ApplyRunMode blocked by locked Steam files", ex);
             TxtStatus.Text = @"无法写入 Steam\version.dll：Steam 正在运行占用该文件。请先右键托盘完全退出 Steam，再点击一次「应用模式」。";
             System.Windows.MessageBox.Show(this, TxtStatus.Text, "请先退出 Steam",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
+            AppLogger.Error("Mode", "BtnApplyMode_Click failed", ex);
             TxtStatus.Text = $"切换模式失败：{ex.Message}";
         }
         finally
@@ -279,26 +374,25 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            AppLogger.Warn("Mode", "CreateDesktopShortcut failed", ex);
             TxtStatus.Text = $"创建桌面快捷方式失败：{ex.Message}";
         }
     }
 
+    private void BtnLogs_Click(object sender, RoutedEventArgs e)
+    {
+        CloseMenus();
+        new LogViewerWindow(_steamDir) { Owner = this }.ShowDialog();
+    }
+
     private void BtnAbout_Click(object sender, RoutedEventArgs e)
     {
+        CloseMenus();
         if (_publishing) return;
-        var about = new AboutWindow(_availableUpdate, beforeUpgradeClose: TrySaveAll) { Owner = this };
+        var about = new AboutWindow(_availableUpdate, beforeUpgradeClose: TrySaveAll, showUpdater: true, steamDir: _steamDir) { Owner = this };
         about.ShowDialog();
         _availableUpdate = about.AvailableUpdate;
-        if (_availableUpdate != null && _availableUpdate.Version > AppUpdater.CurrentVersion())
-        {
-            BtnAbout.Content = $"关于 · 新版 v{_availableUpdate.Version.ToString(3)}";
-            BtnAbout.Style = (Style)FindResource("PrimaryBtn");
-        }
-        else
-        {
-            BtnAbout.Content = "关于";
-            BtnAbout.Style = (Style)FindResource("FlatBtn");
-        }
+        SetUpdateBadge(_availableUpdate?.Version);
         if (about.UpgradeLaunched) Close();
     }
 
@@ -314,16 +408,14 @@ public partial class MainWindow
             if (!res.HasUpdate || res.Latest == null)
             {
                 _availableUpdate = null;
-                BtnAbout.Content = "关于";
-                BtnAbout.Style = (Style)FindResource("FlatBtn");
+                SetUpdateBadge(null);
                 return;
             }
 
             var latest = res.Latest;
             _availableUpdate = latest;
-            BtnAbout.Content = $"关于 · 新版 v{latest.Version.ToString(3)}";
-            BtnAbout.Style = (Style)FindResource("PrimaryBtn");
-            TxtStatus.Text = $"发现新版本 v{latest.Version.ToString(3)}（当前 v{res.CurrentVersion.ToString(3)}），点击「关于」可检查并在线更新。";
+            SetUpdateBadge(latest.Version);
+            TxtStatus.Text = $"发现新版本 v{latest.Version.ToString(3)}（当前 v{res.CurrentVersion.ToString(3)}），点击右上角「⋯ → 关于」可在线更新。";
         }
         catch
         {
@@ -342,6 +434,7 @@ public partial class MainWindow
     {
         if (ChkSync.IsChecked == true) await StartImport(true);
         else await StopSync();
+        RememberSync();
     }
 
     private async Task<bool> StopSync()
@@ -360,16 +453,26 @@ public partial class MainWindow
         catch (Exception ex) { StopWithError(ex); return false; }
     }
 
-    private async Task StartImport(bool continuous)
+    private async Task StartImport(bool continuous, bool resume = false)
     {
         try
         {
-            if (string.IsNullOrEmpty(_steamDir)) BtnChooseSteam_Click(this, new RoutedEventArgs());
-            if (string.IsNullOrEmpty(_steamDir)) return;
+            if (string.IsNullOrEmpty(_steamDir) && !resume) BtnChooseSteam_Click(this, new RoutedEventArgs());
+            if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html")))
+            {
+                if (resume) TxtStatus.Text = "未找到 Steam 目录，已跳过自动开启实时同步。";
+                return;
+            }
             string title = continuous ? "开启实时同步" : "快速导入 Steam";
             string note = continuous ? "后续调整和已保存的效果会自动写入，停止同步后保留最后的效果。" : "只更新这一次。";
             bool dllMode = File.Exists(Path.Combine(_steamDir, "version.dll"));
             bool installEntry = !dllMode && !ModePatchManager.HasEntry(_steamDir);
+            if (resume && installEntry)
+            {
+                // Never modify Steam's index.html without an explicit confirmation.
+                TxtStatus.Text = "Steam 还没有美化入口，为安全起见未自动开启实时同步，请手动勾选一次。";
+                return;
+            }
             string scope = dllMode
                 ? @"当前为方案 A（version.dll 模式）：无需修改 Steam 原版 index.html，直接从官方 Steam 启动即可生效。"
                 : installEntry
@@ -378,16 +481,16 @@ public partial class MainWindow
             string shortcutNote = dllMode || File.Exists(ModePatchManager.DefaultShortcutPath())
                 ? ""
                 : "\n若桌面缺少「Steam (美化版)」快捷方式，将自动创建（附带 -noverifyfiles）。";
-            if (System.Windows.MessageBox.Show(this,
+            if (!resume && System.Windows.MessageBox.Show(this,
                 $"将「{_activePackName}」导入 {_steamDir}，同名主题会更新，其他主题保留。{note}\n\n" +
                 scope + shortcutNote + "\n首次安装或升级后需重启一次 Steam。\n\n继续吗？",
                 installEntry ? "安装美化入口并导入？" : title, MessageBoxButton.YesNo,
                 installEntry ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             if (!TrySaveAll()) return;
-            var session = new SteamImport(_steamDir, _themeRootDir, _activePackName, installEntry);
+            var session = new SteamImport(_steamDir, _themeRootDir, _activePackName, installEntry, activateOnSteam: true);
             if (continuous) _sync = session;
             await PublishDraft(session);
-            if (!dllMode &&
+            if (!resume && !dllMode &&
                 session.Backup.Length > 0 &&
                 File.Exists(Path.Combine(_steamDir, "steam.exe")) &&
                 !File.Exists(ModePatchManager.DefaultShortcutPath()))
@@ -431,6 +534,7 @@ public partial class MainWindow
 
     private void StopWithError(Exception ex)
     {
+        AppLogger.Error("Sync", "StopWithError triggered", ex);
         _sync = null;
         TxtStatus.Text = $"同步已停止：{ex.Message}";
         _effects?.ShowSyncError(TxtStatus.Text);

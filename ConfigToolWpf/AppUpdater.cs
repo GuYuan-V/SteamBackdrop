@@ -114,11 +114,13 @@ public static class AppUpdater
         var cur = current ?? CurrentVersion();
         ReleaseInfo latest;
 
+        AppLogger.Info("Updater", $"CheckAsync start current={cur.ToString(3)}");
         using var req = new HttpRequestMessage(HttpMethod.Get, LatestApiUrl);
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var resp = await Http.SendAsync(req, ct).ConfigureAwait(false);
         if (resp.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
         {
+            AppLogger.Warn("Updater", $"GitHub API status={(int)resp.StatusCode}, using redirect fallback");
             latest = await CheckViaRedirectFallbackAsync(ct).ConfigureAwait(false);
         }
         else
@@ -128,7 +130,9 @@ public static class AppUpdater
             latest = ParseReleaseJson(json);
         }
 
-        return new UpdateCheckResult(cur, latest, latest.Version > cur);
+        var result = new UpdateCheckResult(cur, latest, latest.Version > cur);
+        AppLogger.Info("Updater", $"CheckAsync done latest={latest.Version.ToString(3)} hasUpdate={result.HasUpdate}");
+        return result;
     }
 
     private static async Task<ReleaseInfo> CheckViaRedirectFallbackAsync(CancellationToken ct)
@@ -178,6 +182,7 @@ public static class AppUpdater
         Directory.CreateDirectory(downloadDir);
         string finalPath = Path.Combine(downloadDir, release.InstallerName);
         string partPath = finalPath + ".part";
+        AppLogger.Info("Updater", $"Download start tag={release.TagName} file={release.InstallerName} dir={downloadDir}");
 
         using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) })
         {
@@ -220,6 +225,7 @@ public static class AppUpdater
         }
 
         progress?.Report(100);
+        AppLogger.Info("Updater", $"Download verified ok path={finalPath}");
         return finalPath;
     }
 }

@@ -66,7 +66,9 @@ public static class PackWorkspace
                     sidebarOpacity = 88,
                     mainContentBlurPx = 12,
                     mainContentDarkness = 86,
+                    storeOpacity = 86,
                     themeFriends = true,
+                    themeStore = true,
                     transparentSidebar = true
                 });
                 EffectFiles.Save(initial, "effects/light-theme.css", PackExporter.Asset("light_theme.css"));
@@ -110,6 +112,7 @@ public static class PackWorkspace
             return name;
         }
         cfg.mainBackground = CopySlot(cfg.mainBackground);
+        cfg.storeBackground = CopySlot(cfg.storeBackground);
         cfg.friendsBackground = CopySlot(cfg.friendsBackground);
         cfg.chatBackground = CopySlot(cfg.chatBackground);
         cfg.loginBackground = CopySlot(cfg.loginBackground);

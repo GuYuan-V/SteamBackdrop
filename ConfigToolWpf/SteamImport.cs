@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 namespace SteamMhConfigTool;
 
 // One session has one target and one draft. Keep other installed packs and media intact.
-public sealed class SteamImport(string steam, string workspace, string name, bool installEntry = false)
+public sealed class SteamImport(string steam, string workspace, string name, bool installEntry = false, bool activateOnSteam = false)
 {
     private readonly Dictionary<string, (long Size, long Modified, string File)> media = new(StringComparer.OrdinalIgnoreCase);
     private string? lastRevision;
@@ -42,13 +42,25 @@ public sealed class SteamImport(string steam, string workspace, string name, boo
             throw new IOException("检测到 Steam 页面或已安装的合集发生变化，请检查版本后重新导入。");
 
         var packs = new JsonArray();
+        string latestBaseTheme = PackExporter.Asset("theme.css");
         if (old?["packs"] is JsonArray existing)
         {
             foreach (var pack in existing)
             {
                 if (pack?["name"]?.GetValue<string>() is not string other)
                     throw new InvalidDataException("已安装的美化包清单缺少名称，已取消导入。");
-                if (!string.Equals(name, other, StringComparison.OrdinalIgnoreCase)) packs.Add(pack.DeepClone());
+                if (!string.Equals(name, other, StringComparison.OrdinalIgnoreCase))
+                {
+                    var clone = pack.DeepClone().AsObject();
+                    if (clone["overridesOnly"]?.GetValue<bool>() != true &&
+                        clone["themeCss"]?.GetValue<string>() is string oldCss &&
+                        oldCss.TrimStart().StartsWith("/* ============================================================", StringComparison.Ordinal) &&
+                        oldCss.Contains("SteamBackdrop Standalone Theme", StringComparison.Ordinal))
+                    {
+                        clone["themeCss"] = latestBaseTheme;
+                    }
+                    packs.Add(clone);
+                }
             }
         }
         else if (old != null)
@@ -83,6 +95,7 @@ public sealed class SteamImport(string steam, string workspace, string name, boo
         data["enabled"] = true;
         data["liveUpdates"] = true;
         data["defaultPack"] = name;
+        if (activateOnSteam && lastRevision == null) data["activateNonce"] = rev;
         data["packs"] = packs;
 
         string loader = PackExporter.Bootstrap();
@@ -128,5 +141,8 @@ public sealed class SteamImport(string steam, string workspace, string name, boo
         EffectFiles.AtomicWrite(stamp, JsonSerializer.Serialize(new { rev }));
         installedHtml = changeIndex ? html : previousHtml;
         lastRevision = rev;
+        AppLogger.Info("Import",
+            $"Published pack='{name}' rev={rev[..8]} dllMode={dllMode} activate={activateOnSteam && Backup.Length > 0} " +
+            $"loaderChanged={LoaderChanged} packs={packs.Count} themeStore={cfg.themeStore} themeFriends={cfg.themeFriends}");
     }
 }

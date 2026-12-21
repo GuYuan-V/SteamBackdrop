@@ -117,6 +117,7 @@ public static class ModePatchManager
             if (shortcut != null) Marshal.FinalReleaseComObject(shortcut);
             if (shell != null) Marshal.FinalReleaseComObject(shell);
         }
+        AppLogger.Info("Mode", $"Created desktop shortcut path={lnkPath} target={steamExe}");
         return lnkPath;
     }
 
@@ -191,6 +192,7 @@ public static class ModePatchManager
     public static RunModeApplyResult ApplyRunMode(string steamDir, string backupRoot, bool enableDll,
         string? bundledDllPath = null, string? extraDir = null, bool throwOnOverwriteLock = false)
     {
+        AppLogger.Info("Mode", $"ApplyRunMode start enableDll={enableDll} steamDir={steamDir} extraDir={extraDir ?? ""}");
         string targetDll = Path.Combine(steamDir, "version.dll");
         string indexPath = Path.Combine(steamDir, "steamui", "index.html");
         string backupDir = Path.Combine(backupRoot, "backups");
@@ -251,6 +253,7 @@ public static class ModePatchManager
                 needsRestart = true;
                 note += "（已清理原 0-DLL 的 index.html 入口）";
             }
+            AppLogger.Info("Mode", $"ApplyRunMode done enableDll=True changed={changed} needsRestart={needsRestart} note={note}");
             return new RunModeApplyResult(changed, needsRestart, note);
         }
 
@@ -289,7 +292,9 @@ public static class ModePatchManager
                 bNotes.Add("index.html 模板不兼容，请手动重新导入");
             }
         }
-        return new RunModeApplyResult(bChanged, bNeedsRestart, string.Join("，", bNotes));
+        var resultB = new RunModeApplyResult(bChanged, bNeedsRestart, string.Join("，", bNotes));
+        AppLogger.Info("Mode", $"ApplyRunMode done enableDll=False changed={resultB.Changed} needsRestart={resultB.NeedsRestart} note={resultB.Note}");
+        return resultB;
     }
 
     public static bool NeedsDllUpdate(string steamDir, bool enableDll, string? extraDir = null, string? bundledDllPath = null)
@@ -350,10 +355,13 @@ public static class ModePatchManager
     public static async Task<bool> ShutdownSteamAsync(string steamDir, int timeoutMs = 10000)
     {
         var initial = FindSteamProcesses(steamDir, includeWebHelper: true);
-        bool anyRunning = initial.Count > 0;
+        int initialCount = initial.Count;
+        bool anyRunning = initialCount > 0;
         foreach (var p in initial) p.Dispose();
         if (!anyRunning) return true;
 
+        var sw = Stopwatch.StartNew();
+        AppLogger.Info("Mode", $"ShutdownSteam start steamDir={steamDir} pidCount={initialCount} timeoutMs={timeoutMs}");
         string steamExe = Path.Combine(steamDir, "steam.exe");
         if (File.Exists(steamExe))
         {
@@ -365,7 +373,7 @@ public static class ModePatchManager
                     UseShellExecute = false
                 });
             }
-            catch { }
+            catch (Exception ex) { AppLogger.Warn("Mode", "steam.exe -shutdown failed", ex); }
         }
 
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -377,6 +385,7 @@ public static class ModePatchManager
             if (!still)
             {
                 await Task.Delay(400).ConfigureAwait(false);
+                AppLogger.Info("Mode", $"ShutdownSteam graceful ok elapsedMs={sw.ElapsedMilliseconds}");
                 return true;
             }
             await Task.Delay(250).ConfigureAwait(false);
@@ -384,11 +393,13 @@ public static class ModePatchManager
 
         // Graceful shutdown timed out: terminate only processes inside the target Steam directory.
         var remaining = FindSteamProcesses(steamDir, includeWebHelper: true);
+        int forceKilled = remaining.Count;
         try
         {
             foreach (var p in remaining)
             {
-                try { p.Kill(entireProcessTree: true); } catch { }
+                try { p.Kill(entireProcessTree: true); }
+                catch (Exception ex) { AppLogger.Warn("Mode", $"Failed to kill pid={p.Id}", ex); }
             }
         }
         finally
@@ -406,14 +417,22 @@ public static class ModePatchManager
             await Task.Delay(200).ConfigureAwait(false);
         }
         await Task.Delay(400).ConfigureAwait(false);
-        return !IsSteamRunning(steamDir);
+        bool stopped = !IsSteamRunning(steamDir);
+        AppLogger.Warn("Mode", $"ShutdownSteam forced killCount={forceKilled} stopped={stopped} elapsedMs={sw.ElapsedMilliseconds}");
+        return stopped;
     }
 
     public static void LaunchSteam(string steamDir, bool noVerifyFiles)
     {
         string steamExe = Path.Combine(steamDir, "steam.exe");
-        if (!File.Exists(steamExe)) return;
-        Process.Start(new ProcessStartInfo(steamExe, noVerifyFiles ? "-noverifyfiles" : "")
+        if (!File.Exists(steamExe))
+        {
+            AppLogger.Warn("Mode", $"LaunchSteam skipped, missing {steamExe}");
+            return;
+        }
+        string args = noVerifyFiles ? "-noverifyfiles" : "";
+        AppLogger.Info("Mode", $"LaunchSteam exe={steamExe} args='{args}'");
+        Process.Start(new ProcessStartInfo(steamExe, args)
         {
             WorkingDirectory = steamDir,
             UseShellExecute = true

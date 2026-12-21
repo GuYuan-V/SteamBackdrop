@@ -81,7 +81,10 @@ public static class SteamLivePreviewClient
                 string json = await LocalHttp.GetStringAsync($"http://127.0.0.1:{p}/json/list");
                 return (p, JsonDocument.Parse(json));
             }
-            catch { }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("LivePreview", $"CDP probe failed on port={p}", ex);
+            }
         }
         return (0, null);
     }
@@ -91,6 +94,7 @@ public static class SteamLivePreviewClient
         return pageKey switch
         {
             "main"     => "steam://open/games",
+            "store"    => "steam://open/store",
             "friends"  => "steam://open/friends",
             "chat"     => "steam://open/friends",
             "settings" => "steam://open/settings",
@@ -134,29 +138,37 @@ public static class SteamLivePreviewClient
             SteamWindowMirror.ClientStartTime(steamDir) != null && TryInvokeSteamUri(uri);
     }
 
-    private static (string? mainWs, string? friendsWs, string? targetWs) FindTargets(JsonDocument doc, string pageKey)
+    private static (string? mainWs, string? friendsWs, string? storeWs, string? targetWs) FindTargets(JsonDocument doc, string pageKey)
     {
         string? mainWs = null;
         string? friendsWs = null;
+        string? storeWs = null;
         string? targetWs = null;
 
         foreach (var item in doc.RootElement.EnumerateArray())
         {
             if (!item.TryGetProperty("type", out var tp) || tp.GetString() != "page") continue;
             string title = item.TryGetProperty("title", out var tt) ? (tt.GetString() ?? "") : "";
+            string url = item.TryGetProperty("url", out var uu) ? (uu.GetString() ?? "") : "";
             string wsUrl = item.TryGetProperty("webSocketDebuggerUrl", out var ws) ? (ws.GetString() ?? "") : "";
             if (string.IsNullOrEmpty(wsUrl)) continue;
 
             string low = title.ToLowerInvariant();
+            string urlLow = url.ToLowerInvariant();
             if (title == "Steam") mainWs ??= wsUrl;
             if (title.Contains("好友列表") || low.Contains("friends list")) friendsWs ??= wsUrl;
+            if (urlLow.StartsWith("https://store.steampowered.com", StringComparison.Ordinal))
+                storeWs = wsUrl;
+            else if (storeWs == null && urlLow.StartsWith("https://steamcommunity.com", StringComparison.Ordinal))
+                storeWs = wsUrl;
 
             if (targetWs == null && MatchesPageKey(title, low, pageKey))
             {
                 targetWs = wsUrl;
             }
         }
-        return (mainWs, friendsWs, targetWs);
+        if (pageKey == "store") targetWs = storeWs;
+        return (mainWs, friendsWs, storeWs, targetWs);
     }
 
     public static async Task<LiveSteamSnapshot> CaptureAsync(
@@ -179,10 +191,11 @@ public static class SteamLivePreviewClient
         }
 
         snap.Connected = true;
+        AppLogger.Info("LivePreview", $"CaptureAsync connected port={port} pageKey={pageKey} isHtmlMode={isHtmlMode} tryPixel={tryPixelCapture} allowAutoOpen={allowAutoOpen}");
 
         try
         {
-            var (mainWs, friendsWs, targetWs) = FindTargets(listDoc, pageKey);
+            var (mainWs, friendsWs, storeWs, targetWs) = FindTargets(listDoc, pageKey);
 
             // If target window isn't open yet and auto-open is enabled, open it via steam:// URI!
             if (targetWs == null && allowAutoOpen && tryPixelCapture)
@@ -196,7 +209,7 @@ public static class SteamLivePreviewClient
                     (_, listDoc) = await ProbeActiveCdpAsync(themeRootDir, isHtmlMode);
                     if (listDoc != null)
                     {
-                        (mainWs, friendsWs, targetWs) = FindTargets(listDoc, pageKey);
+                        (mainWs, friendsWs, storeWs, targetWs) = FindTargets(listDoc, pageKey);
                     }
                 }
             }
@@ -209,6 +222,7 @@ public static class SteamLivePreviewClient
             {
                 snap.StatusNote = pageKey switch
                 {
+                    "store"   => "未检测到已打开的商店/社区页面，请先在 Steam 切换到商店或社区",
                     "login"   => "当前已登录，无法在不退出账号时自动弹出登录框（显示模拟预览）",
                     "overlay" => "当前未运行游戏，无法自动弹出游戏内覆盖层（显示模拟预览）",
                     "chat"    => "未检测到已打开的独立聊天窗，请先点开任意好友对话再点「拉取实机」",
@@ -219,10 +233,18 @@ public static class SteamLivePreviewClient
                 return snap;
             }
 
-            // Stage B: Real transparent pixel capture
+            // Stage B: Real pixel capture (transparent when themed background layer is active)
             if (tryPixelCapture)
             {
-                var bmp = await TryCaptureTransparentPngAsync(targetWs);
+                bool transparentTarget = true;
+                if (pageKey == "store")
+                {
+                    string? hasBg = await EvalStringAsync(targetWs,
+                        "document.documentElement.classList.contains('smh-store-bg') ? '1' : '0'", 900);
+                    transparentTarget = hasBg == "1";
+                }
+
+                var bmp = await TryCapturePngAsync(targetWs, transparentTarget);
 
                 // If capture timed out (window minimized/hidden) and auto-open is allowed, wake window & retry once!
                 if (bmp == null && allowAutoOpen)
@@ -232,16 +254,31 @@ public static class SteamLivePreviewClient
                     {
                         snap.AutoOpenedWindow = true;
                         await Task.Delay(750);
-                        bmp = await TryCaptureTransparentPngAsync(targetWs);
+                        bmp = await TryCapturePngAsync(targetWs, transparentTarget);
                     }
                 }
 
                 if (bmp != null)
                 {
+                    bool compositedStore = false;
+                    if (pageKey == "main" && mainWs != null && storeWs != null)
+                    {
+                        var merged = await TryCompositeStoreIntoMainAsync(mainWs, storeWs, bmp);
+                        if (merged != null)
+                        {
+                            bmp = merged;
+                            compositedStore = true;
+                        }
+                    }
+
                     snap.TransparentUiImage = bmp;
+                    string label = pageKey == "store"
+                        ? (transparentTarget ? "商店/社区实机画面（透明叠加）" : "商店/社区实机画面（原版背景）")
+                        : (compositedStore ? "Steam 主界面 + 商店/社区画面" : "Steam 实机界面");
                     snap.StatusNote = snap.AutoOpenedWindow
-                        ? $"已自动唤起并拉取 Steam 实机界面 ({bmp.PixelWidth}×{bmp.PixelHeight})"
-                        : $"已拉取当前 Steam 实机界面 ({bmp.PixelWidth}×{bmp.PixelHeight})";
+                        ? $"已自动唤起并拉取 {label} ({bmp.PixelWidth}×{bmp.PixelHeight})"
+                        : $"已拉取当前 {label} ({bmp.PixelWidth}×{bmp.PixelHeight})";
+                    AppLogger.Info("LivePreview", $"CaptureAsync ok pageKey={pageKey} composited={compositedStore} size={bmp.PixelWidth}x{bmp.PixelHeight}");
                     return snap;
                 }
                 snap.StatusNote = "窗口最小化或被遮挡，已用真实 Steam 数据预览（点「拉取实机」可自动唤起抓图）";
@@ -353,7 +390,98 @@ public static class SteamLivePreviewClient
         catch { }
     }
 
-    private static async Task<BitmapImage?> TryCaptureTransparentPngAsync(string wsUrl)
+    private static async Task<BitmapImage?> TryCompositeStoreIntoMainAsync(string mainWs, string storeWs, BitmapImage mainBmp)
+    {
+        try
+        {
+            // Check whether the main window shows the Store/Community URL bar and measure the embedded slot.
+            string? mainJson = await EvalStringAsync(mainWs, @"(() => {
+              const text = document.body ? document.body.innerText : '';
+              const hasWebUrl = /https:\/\/(?:store\.steampowered\.com|steamcommunity\.com)/i.test(text);
+              let top = 96;
+              let bottom = window.innerHeight - 44;
+              for (const el of document.querySelectorAll('div, span')) {
+                if (el.childElementCount !== 0) continue;
+                const t = (el.textContent || '').trim();
+                if (/^https:\/\/(?:store\.steampowered\.com|steamcommunity\.com)/i.test(t)) {
+                  const r = el.getBoundingClientRect();
+                  if (r.height > 8 && r.bottom > 50 && r.bottom < 160) {
+                    top = Math.round(r.bottom + 6);
+                    break;
+                  }
+                }
+              }
+              return JSON.stringify({ hasWebUrl, vw: window.innerWidth, vh: window.innerHeight, top, bottom, dpr: window.devicePixelRatio || 1 });
+            })()", 900);
+            if (string.IsNullOrEmpty(mainJson)) return null;
+
+            using var meta = JsonDocument.Parse(mainJson);
+            var root = meta.RootElement;
+            bool hasWebUrl = root.TryGetProperty("hasWebUrl", out var hwu) && hwu.GetBoolean();
+            int mainVw = root.GetProperty("vw").GetInt32();
+            int topCss = root.GetProperty("top").GetInt32();
+            int bottomCss = root.GetProperty("bottom").GetInt32();
+            double dpr = root.GetProperty("dpr").GetDouble();
+            if (!hasWebUrl) return null;
+
+            string? hasBg = await EvalStringAsync(storeWs,
+                "document.documentElement.classList.contains('smh-store-bg') ? '1' : '0'", 900);
+            bool storeTransparent = hasBg == "1";
+
+            var storeBmp = await TryCapturePngAsync(storeWs, storeTransparent);
+            if (storeBmp == null) return null;
+
+            int topPx = Math.Clamp((int)Math.Round(topCss * dpr), 0, mainBmp.PixelHeight - 50);
+            int slotH = Math.Clamp((int)Math.Round((bottomCss - topCss) * dpr), 50, mainBmp.PixelHeight - topPx);
+            if (mainVw <= 0) return null;
+
+            using var mainMs = EncodeBitmapToStream(mainBmp);
+            using var storeMs = EncodeBitmapToStream(storeBmp);
+            using var mainDrawing = new System.Drawing.Bitmap(mainMs);
+            using var storeDrawing = new System.Drawing.Bitmap(storeMs);
+            using var combined = new System.Drawing.Bitmap(mainBmp.PixelWidth, mainBmp.PixelHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = System.Drawing.Graphics.FromImage(combined))
+            {
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceOver;
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                // Draw Store/Community into the center slot first, then overlay Steam's top/bottom bars on top.
+                g.DrawImage(storeDrawing, new System.Drawing.Rectangle(0, topPx, mainBmp.PixelWidth, slotH));
+                g.DrawImage(mainDrawing, new System.Drawing.Rectangle(0, 0, mainBmp.PixelWidth, mainBmp.PixelHeight));
+            }
+            return DrawingBitmapToBitmapImage(combined);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn("LivePreview", "TryCompositeStoreIntoMainAsync failed", ex);
+            return null;
+        }
+    }
+
+    private static MemoryStream EncodeBitmapToStream(BitmapImage bmp)
+    {
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        var ms = new MemoryStream();
+        enc.Save(ms);
+        ms.Position = 0;
+        return ms;
+    }
+
+    private static BitmapImage DrawingBitmapToBitmapImage(System.Drawing.Bitmap bmp)
+    {
+        using var ms = new MemoryStream();
+        bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+        ms.Position = 0;
+        var outBmp = new BitmapImage();
+        outBmp.BeginInit();
+        outBmp.CacheOption = BitmapCacheOption.OnLoad;
+        outBmp.StreamSource = ms;
+        outBmp.EndInit();
+        outBmp.Freeze();
+        return outBmp;
+    }
+
+    private static async Task<BitmapImage?> TryCapturePngAsync(string wsUrl, bool transparentBg)
     {
         using var ws = new ClientWebSocket();
         using var cts = new CancellationTokenSource(2200);
@@ -361,18 +489,24 @@ public static class SteamLivePreviewClient
         try
         {
             await ws.ConnectAsync(new Uri(wsUrl), cts.Token);
-            await SendAndWaitAsync(ws, 1, "Emulation.setDefaultBackgroundColorOverride",
-                new { color = new { r = 0, g = 0, b = 0, a = 0 } }, cts.Token);
-            await SendAndWaitAsync(ws, 2, "Runtime.evaluate",
-                new { expression = "var b=document.getElementById('smh-bg-layer'); if(b){b.style.visibility='hidden';}" }, cts.Token);
-            hidBg = true;
+            if (transparentBg)
+            {
+                await SendAndWaitAsync(ws, 1, "Emulation.setDefaultBackgroundColorOverride",
+                    new { color = new { r = 0, g = 0, b = 0, a = 0 } }, cts.Token);
+                await SendAndWaitAsync(ws, 2, "Runtime.evaluate",
+                    new { expression = "var b=document.getElementById('smh-bg-layer'); if(b){b.style.visibility='hidden';}" }, cts.Token);
+                hidBg = true;
+            }
 
-            using var capCts = new CancellationTokenSource(1600);
+            using var capCts = new CancellationTokenSource(1800);
             var capDoc = await SendAndWaitAsync(ws, 3, "Page.captureScreenshot",
                 new { format = "png" }, capCts.Token);
 
-            await RestoreBgSafeAsync(ws);
-            hidBg = false;
+            if (hidBg)
+            {
+                await RestoreBgSafeAsync(ws);
+                hidBg = false;
+            }
 
             if (capDoc != null &&
                 capDoc.RootElement.TryGetProperty("result", out var res) &&
@@ -393,8 +527,9 @@ public static class SteamLivePreviewClient
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
+            AppLogger.Warn("LivePreview", $"TryCapturePngAsync failed transparent={transparentBg}", ex);
             if (hidBg && ws.State == WebSocketState.Open)
             {
                 await RestoreBgSafeAsync(ws);
@@ -460,6 +595,67 @@ public static class SteamLivePreviewClient
             if (text.Contains($"\"id\":{id}", StringComparison.Ordinal))
             {
                 return JsonDocument.Parse(text);
+            }
+        }
+        return null;
+    }
+
+    public static async Task<string?> TryCollectRuntimeLogsAsync(string? steamDir, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(steamDir)) return null;
+        var ports = new List<int>();
+        foreach (string portFile in new[]
+        {
+            Path.Combine(steamDir, "steam_mh", "cdp_port.txt"),
+            Path.Combine(steamDir, "steamui", "steam_mh_static", "cdp_port.txt")
+        })
+        {
+            try
+            {
+                if (File.Exists(portFile) && int.TryParse(File.ReadAllText(portFile).Trim(), out int p) &&
+                    p > 0 && p <= 65535 && !ports.Contains(p))
+                {
+                    ports.Add(p);
+                }
+            }
+            catch { }
+        }
+        if (!ports.Contains(8080)) ports.Add(8080);
+
+        foreach (int p in ports)
+        {
+            if (ct.IsCancellationRequested) break;
+            try
+            {
+                using var httpCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                httpCts.CancelAfter(800);
+                string json = await LocalHttp.GetStringAsync($"http://127.0.0.1:{p}/json/list", httpCts.Token).ConfigureAwait(false);
+                using var doc = JsonDocument.Parse(json);
+                string? sharedWs = null;
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    if (!item.TryGetProperty("type", out var tp) || tp.GetString() != "page") continue;
+                    string title = item.TryGetProperty("title", out var tt) ? (tt.GetString() ?? "") : "";
+                    if (string.Equals(title, "SharedJSContext", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sharedWs = item.TryGetProperty("webSocketDebuggerUrl", out var ws) ? ws.GetString() : null;
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(sharedWs)) continue;
+
+                const string expr = @"(() => {
+                  const status = window.__steamMhDllStatus || '方案 B（零 DLL）';
+                  const rev = window.__steamMhStorePayload?.rev || '';
+                  const logs = typeof window.__steamMhGetLogs === 'function' ? window.__steamMhGetLogs().join('\n') : '';
+                  return 'DLLStatus: ' + status + '\nStorePayloadRev: ' + rev + '\n---\n' + logs;
+                })()";
+                string? text = await EvalStringAsync(sharedWs, expr, 800).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(text)) return text;
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("LogExport", $"Live Steam JS log probe skipped on port={p}", ex);
             }
         }
         return null;

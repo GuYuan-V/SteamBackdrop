@@ -44,9 +44,15 @@ public partial class PackInstallerWindow : Window
             _summary = PackInstaller.InspectPackage(_packageDir);
             TxtPackList.Text = string.Join("、", _summary.PackNames.Select(n =>
                 string.Equals(n, _summary.DefaultPack, StringComparison.OrdinalIgnoreCase) ? $"{n}（默认）" : n));
+            AppLogger.Info("InstallerUI",
+                $"Init pkg={_packageDir} steam={_steamDir} packs=[{string.Join(",", _summary.PackNames)}] default='{_summary.DefaultPack}' " +
+                $"hasBundledDll={ModePatchManager.HasAvailableVersionDll(_packageDir)} " +
+                $"steamHasDll={(!string.IsNullOrEmpty(_steamDir) && File.Exists(Path.Combine(_steamDir, "version.dll")))} " +
+                $"steamHasEntry={(!string.IsNullOrEmpty(_steamDir) && ModePatchManager.HasEntry(_steamDir))}");
         }
         catch (Exception ex)
         {
+            AppLogger.Error("InstallerUI", $"InspectPackage failed pkg={_packageDir}", ex);
             TxtPackList.Text = $"无法读取美化包：{ex.Message}";
             BtnInstall.IsEnabled = false;
             TxtStatus.Text = "请把本程序放在导出的美化包目录（包含 steamui\\steam_mh_static）内运行。";
@@ -130,6 +136,7 @@ public partial class PackInstallerWindow : Window
         }
         catch (Exception ex)
         {
+            AppLogger.Warn("InstallerUI", $"Inspect Steam state failed steam={_steamDir}", ex);
             TxtSteamState.Text = $"检测状态失败：{ex.Message}";
         }
     }
@@ -140,10 +147,12 @@ public partial class PackInstallerWindow : Window
         if (picker.ShowDialog(this) != true) return;
         if (!File.Exists(Path.Combine(picker.FolderName, "steamui", "index.html")))
         {
+            AppLogger.Warn("InstallerUI", $"Browse rejected folder missing steamui\\index.html: {picker.FolderName}");
             TxtStatus.Text = @"所选目录缺少 steamui\index.html，请重新选择 Steam 根目录。";
             return;
         }
         _steamDir = picker.FolderName;
+        AppLogger.Info("InstallerUI", $"Selected steamDir={_steamDir}");
         RefreshSteamState();
     }
 
@@ -161,6 +170,7 @@ public partial class PackInstallerWindow : Window
         bool steamHasDll = File.Exists(Path.Combine(_steamDir, "version.dll"));
         if (enableDll && !hasDll && !steamHasDll)
         {
+            AppLogger.Warn("InstallerUI", $"Install blocked: missing version.dll (pkg={_packageDir}, steam={_steamDir})");
             TxtStatus.Text = @"未检测到内置或目录中的 version.dll，无法启用方案 A；请补齐 loader\version.dll 或改选方案 B。";
             System.Windows.MessageBox.Show(this, TxtStatus.Text, "缺少 version.dll",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -191,17 +201,28 @@ public partial class PackInstallerWindow : Window
             "同名主题更新，其他已安装主题全部保留。\n" + entryNote + restartNote + "\n\n继续吗？",
             "一键导入 Steam", MessageBoxButton.YesNo,
             installEntry ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.Yes) != MessageBoxResult.Yes)
+        {
+            AppLogger.Info("InstallerUI", "Install cancelled by user confirmation dialog");
             return;
+        }
 
+        AppLogger.Info("InstallerUI",
+            $"Install start enableDll={enableDll} steamRunning={steamRunning} willChangeDll={willChangeDll} " +
+            $"restartSteam={restartSteam} installEntry={installEntry} chkShortcut={ChkShortcut.IsChecked == true} " +
+            $"steam={_steamDir} pkg={_packageDir}");
         BtnInstall.IsEnabled = BtnUninstall.IsEnabled = BtnShortcut.IsEnabled = CmbRunMode.IsEnabled = false;
         TxtStatus.Text = restartSteam ? "正在关闭 Steam…" : "正在导入美化包…";
         try
         {
             if (restartSteam)
-                await ModePatchManager.ShutdownSteamAsync(_steamDir);
+            {
+                bool stopped = await ModePatchManager.ShutdownSteamAsync(_steamDir);
+                AppLogger.Info("InstallerUI", $"ShutdownSteam finished stopped={stopped}");
+            }
 
             TxtStatus.Text = "正在导入美化包…";
             var result = await Task.Run(() => PackInstaller.InstallFromFolder(_packageDir, _steamDir, _workspace, patchIndex: !enableDll));
+            AppLogger.Info("InstallerUI", $"InstallFromFolder ok installed=[{string.Join(",", result.InstalledNames)}] loaderChanged={result.LoaderChanged} backup={result.BackupDir}");
             string modeNote;
             bool modeNeedsRestart = false;
             try
@@ -210,9 +231,11 @@ public partial class PackInstallerWindow : Window
                     ModePatchManager.ApplyRunMode(_steamDir, _workspace, enableDll, extraDir: _packageDir, throwOnOverwriteLock: restartSteam));
                 modeNote = modeResult.Note;
                 modeNeedsRestart = modeResult.NeedsRestart;
+                AppLogger.Info("InstallerUI", $"ApplyRunMode ok changed={modeResult.Changed} needsRestart={modeResult.NeedsRestart} note={modeNote}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                AppLogger.Warn("InstallerUI", "ApplyRunMode locked while Steam running", ex);
                 modeNote = $"美化包已导入，但切换模式失败（若 Steam 正在运行请完全退出后重试）：{ex.Message}";
                 modeNeedsRestart = true;
             }
@@ -225,7 +248,11 @@ public partial class PackInstallerWindow : Window
                     ModePatchManager.CreateDesktopShortcut(_steamDir);
                     shortcutMsg = "  ·  已创建桌面快捷方式";
                 }
-                catch { shortcutMsg = "  ·  快捷方式创建失败（可手动点击按钮重试）"; }
+                catch (Exception ex)
+                {
+                    AppLogger.Warn("InstallerUI", "CreateDesktopShortcut failed", ex);
+                    shortcutMsg = "  ·  快捷方式创建失败（可手动点击按钮重试）";
+                }
             }
 
             if (restartSteam)
@@ -240,12 +267,16 @@ public partial class PackInstallerWindow : Window
                     ? $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg}。请完全退出并重开一次 Steam 生效。"
                     : $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg}。Steam 正在运行时约 1 秒内热生效。";
             }
+            AppLogger.Info("InstallerUI", $"Install completed restartSteam={restartSteam} modeNeedsRestart={modeNeedsRestart}");
             RefreshSteamState();
         }
         catch (Exception ex)
         {
+            AppLogger.Error("InstallerUI", "BtnInstall_Click failed", ex);
             TxtStatus.Text = $"导入失败：{ex.Message}";
-            System.Windows.MessageBox.Show(this, ex.Message, "导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(this,
+                $"{ex.Message}\n\n可点击右上角「导出日志…」一键打包日志用于排查。",
+                "导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
@@ -264,6 +295,7 @@ public partial class PackInstallerWindow : Window
         }
         if (new UninstallWindow(_steamDir, _workspace) { Owner = this }.ShowDialog() == true)
         {
+            AppLogger.Info("InstallerUI", $"Uninstall dialog completed with changes steam={_steamDir}");
             TxtStatus.Text = "已更新 Steam 中的美化包。";
             RefreshSteamState();
         }
@@ -283,12 +315,53 @@ public partial class PackInstallerWindow : Window
         }
         catch (Exception ex)
         {
+            AppLogger.Warn("InstallerUI", "BtnShortcut_Click failed", ex);
             TxtStatus.Text = $"创建桌面快捷方式失败：{ex.Message}";
+        }
+    }
+
+    private async void BtnExportLogs_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出诊断日志包",
+            Filter = "ZIP 诊断日志包 (*.zip)|*.zip",
+            DefaultExt = ".zip",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            FileName = AppLogger.DefaultDiagnosticZipName()
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        BtnExportLogs.IsEnabled = false;
+        TxtStatus.Text = "正在导出诊断日志…";
+        try
+        {
+            var res = await AppLogger.ExportDiagnosticZipAsync(
+                dlg.FileName, _steamDir, _packageDir, sourceLabel: "PackInstaller");
+            string liveNote = res.IncludedLiveSteamJs ? "已包含 Steam 实时 JS 日志" : "未连上运行中的 Steam（已导出全部本地日志）";
+            TxtStatus.Text = $"已导出诊断日志包：{res.ZipPath}（共 {res.FileCount} 个文件，{liveNote}）。";
+            if (System.Windows.MessageBox.Show(this,
+                $"诊断日志包已导出：\n{res.ZipPath}\n\n共打包 {res.FileCount} 个文件（{liveNote}）。\n\n是否在资源管理器中打开所在位置？",
+                "导出日志完成", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes) == MessageBoxResult.Yes)
+            {
+                AppLogger.RevealFileInExplorer(res.ZipPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("InstallerUI", "BtnExportLogs_Click failed", ex);
+            TxtStatus.Text = $"导出日志失败：{ex.Message}";
+            System.Windows.MessageBox.Show(this, $"导出诊断日志包失败：{ex.Message}", "导出失败",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            BtnExportLogs.IsEnabled = true;
         }
     }
 
     private void BtnAbout_Click(object sender, RoutedEventArgs e)
     {
-        new AboutWindow(showUpdater: false) { Owner = this }.ShowDialog();
+        new AboutWindow(showUpdater: false, steamDir: _steamDir) { Owner = this }.ShowDialog();
     }
 }

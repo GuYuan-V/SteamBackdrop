@@ -78,7 +78,7 @@
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
             <CheckBox DockPanel.Dock="Right" x:Name="AutoSave" Content="自动保存" VerticalAlignment="Center"
-                      ToolTip="停下输入后保存文件。勾选实时同步后，已保存的修改会发送到 Steam。" Checked="AutoSave_Checked"/>
+                      ToolTip="停下输入后保存文件。勾选实时同步后，已保存的修改会发送到 Steam。" Checked="AutoSave_Checked" Click="AutoSave_Click"/>
             <CheckBox DockPanel.Dock="Right" x:Name="OriginalMode" Content="基于 Steam 原版" VerticalAlignment="Center"
                       Margin="12,0,16,0" Click="OriginalMode_Click" ToolTip="保留原有外观，暂停壁纸和预设，只加载自定义 CSS 和 JS。"/>
             <StackPanel Orientation="Horizontal">
@@ -87,6 +87,8 @@
                         Click="BrowseStyles_Click" ToolTip="查看 Steam 的 CSS，勾选或修改需要覆盖的属性"/>
                 <Button x:Name="BtnPaste" Content="粘贴选取样式" Style="{StaticResource FlatBtn}" Click="PasteStyles_Click"
                         ToolTip="在 Steam 的「美化包 → 选取样式」里点选控件并复制为 CSS，再到这里粘贴"/>
+                <Button x:Name="BtnPickHelp" Content="选取不到?" Style="{StaticResource FlatBtn}" Margin="4,0,0,0"
+                        Click="PickHelp_Click" ToolTip="查看如何选取商店/社区元素、下拉菜单及悬停态"/>
                 <Rectangle Width="1" Fill="#3D4350" Margin="12,5"/>
                 <Button Content="新建 CSS" x:Name="BtnNewCss" Tag=".css" Style="{StaticResource FlatBtn}" Click="New_Click"/>
                 <Button Content="新建 JS" x:Name="BtnNewJs" Tag=".js" Margin="5,0" Style="{StaticResource FlatBtn}" Click="New_Click"/>
@@ -128,6 +130,8 @@
                             <Button Content="打开覆盖文件" Padding="5,5" Style="{StaticResource FlatBtn}" Click="OpenOverrides_Click"
                                     ToolTip="打开 effects/steam-overrides.css，集中管理对 Steam 原版的修改"/>
                             <Button Content="添加光点示例" Padding="5,5" Margin="0,6,0,0" Style="{StaticResource FlatBtn}" Click="Example_Click"/>
+                            <Button Content="商店/社区模板" Padding="5,5" Margin="0,6,0,0" Style="{StaticResource FlatBtn}" Click="StoreTemplate_Click"
+                                    ToolTip="新建带注释的商店/社区常用选择器 CSS 模板（方案 A 生效）"/>
                         </StackPanel>
                         <ListBox x:Name="FileList" Background="Transparent" BorderThickness="0" SelectionChanged="FileList_SelectionChanged"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>

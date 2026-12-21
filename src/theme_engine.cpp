@@ -317,6 +317,7 @@ std::string BuildVariablesCss(const ThemeConfig& cfg, const SyncedWallpapers& wp
     css += "  --smh-global-alpha: " + std::string(globalAlpha) + ";\n";
     css += "  --smh-sidebar-alpha: " + std::string(sidebarAlpha) + ";\n";
     css += "  --smh-maincontent-alpha: " + std::string(mainAlpha) + ";\n";
+    css += "  --smh-store-alpha: " + std::string(mainAlpha) + ";\n";
     css += "  --smh-header-alpha: " + std::string(headerAlpha) + ";\n";
     css += "  --smh-gamelist-blur: " + std::to_string(cfg.gameListBlurPx) + "px;\n";
     css += "  --smh-maincontent-blur: " + std::to_string(cfg.mainContentBlurPx) + "px;\n";
@@ -624,6 +625,132 @@ bool ReadFlatJsonField(const std::string& json, const std::string& targetKey, st
     return false;
 }
 
+std::string Base64Encode(const std::string& bytes) {
+    static constexpr char kTable[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((bytes.size() + 2) / 3) * 4);
+    size_t i = 0;
+    while (i + 2 < bytes.size()) {
+        uint32_t v = (static_cast<uint32_t>(static_cast<unsigned char>(bytes[i])) << 16) |
+                     (static_cast<uint32_t>(static_cast<unsigned char>(bytes[i + 1])) << 8) |
+                     static_cast<uint32_t>(static_cast<unsigned char>(bytes[i + 2]));
+        out.push_back(kTable[(v >> 18) & 0x3F]);
+        out.push_back(kTable[(v >> 12) & 0x3F]);
+        out.push_back(kTable[(v >> 6) & 0x3F]);
+        out.push_back(kTable[v & 0x3F]);
+        i += 3;
+    }
+    if (i < bytes.size()) {
+        uint32_t v = static_cast<uint32_t>(static_cast<unsigned char>(bytes[i])) << 16;
+        if (i + 1 < bytes.size()) {
+            v |= static_cast<uint32_t>(static_cast<unsigned char>(bytes[i + 1])) << 8;
+        }
+        out.push_back(kTable[(v >> 18) & 0x3F]);
+        out.push_back(kTable[(v >> 12) & 0x3F]);
+        out.push_back((i + 1 < bytes.size()) ? kTable[(v >> 6) & 0x3F] : '=');
+        out.push_back('=');
+    }
+    return out;
+}
+
+bool ReadFileBinaryLimited(const std::wstring& path, size_t maxBytes, std::string& out) {
+    out.clear();
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(h, &size) || size.QuadPart <= 0 || static_cast<uint64_t>(size.QuadPart) > maxBytes) {
+        CloseHandle(h);
+        return false;
+    }
+    out.resize(static_cast<size_t>(size.QuadPart));
+    DWORD read = 0;
+    bool ok = ReadFile(h, out.data(), static_cast<DWORD>(out.size()), &read, nullptr) != FALSE;
+    CloseHandle(h);
+    if (!ok) { out.clear(); return false; }
+    out.resize(read);
+    return true;
+}
+
+std::string ImageMimeForExt(const std::string& extLow) {
+    if (extLow == ".jpg" || extLow == ".jpeg") return "image/jpeg";
+    if (extLow == ".png") return "image/png";
+    if (extLow == ".webp") return "image/webp";
+    if (extLow == ".gif") return "image/gif";
+    if (extLow == ".svg") return "image/svg+xml";
+    if (extLow == ".bmp") return "image/bmp";
+    return "";
+}
+
+std::string ResolveStoreVarsDataUri(const std::wstring& steamDir, const std::string& varsCss) {
+    static const std::string kPrefix = "https://steamloopback.host/steam_mh_static/media/";
+    if (varsCss.find(kPrefix) == std::string::npos) return varsCss;
+
+    std::unordered_map<std::string, std::string> cache;
+    std::string result;
+    result.reserve(varsCss.size());
+    size_t cursor = 0;
+    while (cursor < varsCss.size()) {
+        size_t pos = varsCss.find(kPrefix, cursor);
+        if (pos == std::string::npos) {
+            result.append(varsCss, cursor, varsCss.size() - cursor);
+            break;
+        }
+        result.append(varsCss, cursor, pos - cursor);
+
+        size_t urlEnd = pos + kPrefix.size();
+        while (urlEnd < varsCss.size()) {
+            char c = varsCss[urlEnd];
+            if (c == '"' || c == '\'' || c == ')' || c == ' ' || c == '\t' || c == '\r' || c == '\n') break;
+            ++urlEnd;
+        }
+        std::string fullUrl = varsCss.substr(pos, urlEnd - pos);
+        size_t fileStart = pos + kPrefix.size();
+        size_t fileEnd = varsCss.find('?', fileStart);
+        if (fileEnd == std::string::npos || fileEnd > urlEnd) fileEnd = urlEnd;
+        std::string fileName = varsCss.substr(fileStart, fileEnd - fileStart);
+
+        bool safeName = !fileName.empty() &&
+                        fileName.find('/') == std::string::npos &&
+                        fileName.find('\\') == std::string::npos &&
+                        fileName.find("..") == std::string::npos;
+        if (!safeName) {
+            result.append(fullUrl);
+            cursor = urlEnd;
+            continue;
+        }
+
+        auto it = cache.find(fileName);
+        if (it != cache.end()) {
+            result.append(it->second.empty() ? fullUrl : it->second);
+            cursor = urlEnd;
+            continue;
+        }
+
+        size_t dot = fileName.find_last_of('.');
+        std::string extLow = dot == std::string::npos ? "" : ToLowerA(fileName.substr(dot));
+        std::string mime = ImageMimeForExt(extLow);
+        std::string dataUri;
+        if (!mime.empty()) {
+            std::wstring fullPath = steamDir + L"\\steamui\\steam_mh_static\\media\\" + Utf8ToWide(fileName);
+            std::string raw;
+            if (ReadFileBinaryLimited(fullPath, 8 * 1024 * 1024, raw)) {
+                dataUri = "data:" + mime + ";base64," + Base64Encode(raw);
+                LogInfo("[Media] Resolved %s -> dataUri (rawBytes=%zu, uriLen=%zu)",
+                        fileName.c_str(), raw.size(), dataUri.size());
+            } else {
+                LogInfo("[Media] Skipped %s (missing, unreadable, empty, or >8MB)", fileName.c_str());
+            }
+        } else {
+            LogInfo("[Media] Skipped %s (unsupported ext='%s')", fileName.c_str(), extLow.c_str());
+        }
+        cache[fileName] = dataUri;
+        result.append(dataUri.empty() ? fullUrl : dataUri);
+        cursor = urlEnd;
+    }
+    return result;
+}
+
 std::string BuildStoreInjectionScript(bool enabled,
                                       const std::string& rev,
                                       const std::string& varsCss,
@@ -635,21 +762,26 @@ std::string BuildStoreInjectionScript(bool enabled,
             "['steam-mh-vars','steam-mh-theme','steam-mh-custom'].forEach(function(id){"
             "  var el=document.getElementById(id); if(el) el.remove();"
             "});"
+            "var bg=document.getElementById('smh-bg-layer'); if(bg) bg.remove();"
             "if(document.documentElement){"
-            "  document.documentElement.classList.remove('smh-enabled','smh-main','smh-friends','smh-chat','smh-login','smh-settings','smh-overlay','smh-store','smh-hide-whatsnew','smh-transparent-sidebar');"
+            "  document.documentElement.classList.remove('smh-enabled','smh-main','smh-friends','smh-chat','smh-login','smh-settings','smh-overlay','smh-store','smh-store-bg','smh-hide-whatsnew','smh-transparent-sidebar');"
             "  document.documentElement.removeAttribute('data-smh-rev');"
             "}"
             "})();";
     }
 
+    bool hasStoreDataBg = varsCss.find("--smh-bg-store: url(\"data:image/") != std::string::npos ||
+                          varsCss.find("--smh-bg-main: url(\"data:image/") != std::string::npos;
+
     std::string js;
-    js.reserve(varsCss.size() + themeCss.size() + customCss.size() + 1024);
+    js.reserve(varsCss.size() + themeCss.size() + customCss.size() + 1280);
     js += "(function(){\n";
     js += "try {\n";
     js += "  var root = document.documentElement;\n";
     js += "  if (!root || !document.head) return;\n";
     js += "  root.classList.remove('smh-main','smh-friends','smh-chat','smh-login','smh-settings','smh-overlay');\n";
     js += "  root.classList.add('smh-enabled', 'smh-store');\n";
+    js += "  root.classList.toggle('smh-store-bg', " + std::string(hasStoreDataBg ? "true" : "false") + ");\n";
     js += "  root.setAttribute('data-smh-rev', \"" + JsonEscape(rev) + "\");\n";
     js += "  function upsertStyle(id, css) {\n";
     js += "    var el = document.getElementById(id);\n";
@@ -664,9 +796,32 @@ std::string BuildStoreInjectionScript(bool enabled,
     js += "  upsertStyle('steam-mh-vars', \"" + JsonEscape(varsCss) + "\");\n";
     js += "  upsertStyle('steam-mh-theme', \"" + JsonEscape(themeCss) + "\");\n";
     js += "  upsertStyle('steam-mh-custom', \"" + JsonEscape(customCss) + "\");\n";
+    if (hasStoreDataBg) {
+        js += "  if (document.body && !document.getElementById('smh-bg-layer')) {\n";
+        js += "    var bg = document.createElement('div');\n";
+        js += "    bg.id = 'smh-bg-layer';\n";
+        js += "    bg.setAttribute('aria-hidden', 'true');\n";
+        js += "    document.body.insertBefore(bg, document.body.firstChild);\n";
+        js += "  }\n";
+    } else {
+        js += "  var oldBg = document.getElementById('smh-bg-layer'); if (oldBg) oldBg.remove();\n";
+    }
     js += "} catch(e) {}\n";
     js += "})();";
     return js;
+}
+
+void PushDllStatusAndLog(uint16_t port, const std::string& sharedWs, const char* level, const std::string& msg) {
+    if (sharedWs.empty()) return;
+    std::string status = "方案 A (version.dll, CDP 127.0.0.1:" + std::to_string(port) +
+                         ", 日志: " + WideToUtf8(g_state.themeDir + L"\\steam_mh.log") + ")";
+    std::string js = "(function(){try{window.__steamMhDllStatus=\"" + JsonEscape(status) + "\";";
+    if (!msg.empty()) {
+        js += "if(window.__steamMhLog)window.__steamMhLog(\"" + JsonEscape(level ? level : "INFO") +
+              "\",\"dll\",\"" + JsonEscape(msg) + "\");";
+    }
+    js += "}catch(e){}})();";
+    CdpEvaluateJs(port, sharedWs, js);
 }
 
 } // namespace
@@ -686,9 +841,13 @@ void RunThemeWorkerLoop() {
 
     std::unordered_map<std::string, uint32_t> injectedTargets;
     std::unordered_map<std::string, std::string> staticStoreInjected;
+    std::unordered_map<std::string, std::string> storePickerSent;
     std::string lastStoreRev;
     bool lastStoreEnabled = false;
-    std::string storeVarsCss, storeThemeCss, storeCustomCss;
+    std::string storeVarsCss, storeResolvedVarsCss, storeThemeCss, storeCustomCss;
+    std::string lastPickerId = "0";
+    std::string storePickerCode;
+    uint32_t statusPushedEpoch = 0;
     int rehookCountdown = 5;
 
     while (!g_state.stopRequested.load()) {
@@ -727,6 +886,12 @@ void RunThemeWorkerLoop() {
                 }
 
                 if (!sharedWs.empty()) {
+                    if (statusPushedEpoch != epoch) {
+                        statusPushedEpoch = epoch;
+                        PushDllStatusAndLog(port, sharedWs, "INFO",
+                            "version.dll attached CDP 127.0.0.1:" + std::to_string(port));
+                    }
+
                     // In 方案 A (version.dll mode), Steam's index.html may be completely unmodified
                     // (or restored by a Steam update/verify). Load bootstrap.js via same-origin script tag.
                     std::string bootState;
@@ -743,6 +908,10 @@ void RunThemeWorkerLoop() {
                             "})();";
                         if (CdpEvaluateJs(port, sharedWs, injectLoader)) {
                             LogInfo("[StaticBridge] Injected bootstrap.js loader into SharedJSContext via CDP");
+                            PushDllStatusAndLog(port, sharedWs, "INFO", "Injected bootstrap.js loader via CDP");
+                        } else {
+                            LogInfo("[StaticBridge] Failed to inject bootstrap.js loader into SharedJSContext");
+                            PushDllStatusAndLog(port, sharedWs, "WARN", "Failed to inject bootstrap.js loader via CDP");
                         }
                     }
 
@@ -759,19 +928,62 @@ void RunThemeWorkerLoop() {
                             if (rev != lastStoreRev || enabled != lastStoreEnabled) {
                                 lastStoreRev = rev;
                                 lastStoreEnabled = enabled;
+                                bool hasStoreDataBg = false;
                                 if (enabled) {
                                     ReadFlatJsonField(payloadJson, "varsCss", storeVarsCss, dummyBool, false);
                                     ReadFlatJsonField(payloadJson, "themeCss", storeThemeCss, dummyBool, false);
                                     ReadFlatJsonField(payloadJson, "customCss", storeCustomCss, dummyBool, false);
+                                    storeResolvedVarsCss = ResolveStoreVarsDataUri(g_state.steamDir, storeVarsCss);
+                                    hasStoreDataBg = storeResolvedVarsCss.find("--smh-bg-store: url(\"data:image/") != std::string::npos ||
+                                                     storeResolvedVarsCss.find("--smh-bg-main: url(\"data:image/") != std::string::npos;
                                 } else {
                                     storeVarsCss.clear();
+                                    storeResolvedVarsCss.clear();
                                     storeThemeCss.clear();
                                     storeCustomCss.clear();
                                 }
-                                LogInfo("[StaticBridge] Store/Community payload rev='%s' enabled=%d cssLen=%zu",
-                                        lastStoreRev.c_str(), lastStoreEnabled ? 1 : 0, storeThemeCss.size());
+                                LogInfo("[StaticBridge] Store/Community payload rev='%s' enabled=%d hasStoreDataBg=%d cssLen=%zu resolvedVarsLen=%zu",
+                                        lastStoreRev.c_str(), lastStoreEnabled ? 1 : 0, hasStoreDataBg ? 1 : 0, storeThemeCss.size(), storeResolvedVarsCss.size());
+                                PushDllStatusAndLog(port, sharedWs, "INFO",
+                                    "Store payload rev=" + lastStoreRev + " enabled=" + std::string(lastStoreEnabled ? "1" : "0") +
+                                    " hasStoreDataBg=" + std::string(hasStoreDataBg ? "1" : "0"));
                             }
                         }
+                    }
+
+                    std::string pickerId = "0";
+                    if (CdpEvaluateString(port, sharedWs,
+                            "window.__steamMhPickerState ? (window.__steamMhPickerState.active ? String(window.__steamMhPickerState.id) : '0') : '0'",
+                            pickerId)) {
+                        if (pickerId != "0" && !pickerId.empty()) {
+                            if (storePickerCode.empty()) {
+                                CdpEvaluateString(port, sharedWs, "window.__steamMhPickerCode || ''", storePickerCode);
+                            }
+                            if (!storePickerCode.empty()) {
+                                for (const auto& t : targets) {
+                                    if (t.type != "page" || !IsStoreOrCommunityUrl(t.url)) continue;
+                                    if (storePickerSent[t.id] == pickerId) continue;
+                                    std::string pickerJs =
+                                        "(function(){try{if(!window.__steamMhPicker){" + storePickerCode +
+                                        "}if(window.__steamMhPicker){window.__steamMhPicker.start([window],{storePage:true});}}catch(e){}})();";
+                                    if (CdpEvaluateJs(port, t.wsPath, pickerJs)) {
+                                        storePickerSent[t.id] = pickerId;
+                                        LogInfo("[StaticBridge] Bridged style picker id=%s to '%s'", pickerId.c_str(), t.url.c_str());
+                                        PushDllStatusAndLog(port, sharedWs, "INFO", "Bridged style picker id=" + pickerId + " to " + t.url);
+                                    } else {
+                                        LogInfo("[StaticBridge] Failed to bridge style picker id=%s to '%s'", pickerId.c_str(), t.url.c_str());
+                                    }
+                                }
+                            }
+                        } else if (lastPickerId != "0") {
+                            for (const auto& t : targets) {
+                                if (t.type != "page" || !IsStoreOrCommunityUrl(t.url)) continue;
+                                CdpEvaluateJs(port, t.wsPath,
+                                    "(function(){try{if(window.__steamMhPicker&&window.__steamMhPicker.isWaiting&&window.__steamMhPicker.isWaiting()){window.__steamMhPicker.stop();}}catch(e){}})();");
+                            }
+                            storePickerSent.clear();
+                        }
+                        lastPickerId = pickerId.empty() ? "0" : pickerId;
                     }
                 }
 
@@ -799,12 +1011,19 @@ void RunThemeWorkerLoop() {
                         }
 
                         std::string script = BuildStoreInjectionScript(
-                            lastStoreEnabled, lastStoreRev, storeVarsCss, storeThemeCss, storeCustomCss);
+                            lastStoreEnabled, lastStoreRev, storeResolvedVarsCss, storeThemeCss, storeCustomCss);
                         if (CdpEvaluateJs(port, t.wsPath, script)) {
                             staticStoreInjected[t.id] = key;
                             LogInfo("[StaticBridge] %s rev='%s' on '%s'",
                                     lastStoreEnabled ? "Injected" : "Cleared",
                                     lastStoreRev.c_str(), t.url.c_str());
+                            PushDllStatusAndLog(port, sharedWs, "INFO",
+                                std::string(lastStoreEnabled ? "Injected" : "Cleared") + " rev=" + lastStoreRev + " on " + t.url);
+                        } else {
+                            LogInfo("[StaticBridge] Failed to inject rev='%s' on '%s' (scriptLen=%zu)",
+                                    lastStoreRev.c_str(), t.url.c_str(), script.size());
+                            PushDllStatusAndLog(port, sharedWs, "WARN",
+                                "Failed to inject rev=" + lastStoreRev + " on " + t.url);
                         }
                     }
                 }
@@ -879,6 +1098,19 @@ void RunThemeWorkerLoop() {
     }
 
     LogInfo("[Worker] Theme worker exiting cleanly.");
+}
+
+void PushDllStatusAndLog(uint16_t port, const std::string& sharedWs, const char* level, const std::string& msg) {
+    if (sharedWs.empty()) return;
+    std::string status = "方案 A (version.dll, CDP 127.0.0.1:" + std::to_string(port) +
+                         ", 日志: " + WideToUtf8(g_state.themeDir + L"\\steam_mh.log") + ")";
+    std::string js = "(function(){try{window.__steamMhDllStatus=\"" + JsonEscape(status) + "\";";
+    if (!msg.empty()) {
+        js += "if(window.__steamMhLog)window.__steamMhLog(\"" + JsonEscape(level ? level : "INFO") +
+              "\",\"dll\",\"" + JsonEscape(msg) + "\");";
+    }
+    js += "}catch(e){}})();";
+    CdpEvaluateJs(port, sharedWs, js);
 }
 
 } // namespace steam_mh

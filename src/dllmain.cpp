@@ -91,7 +91,13 @@ void LogInit(const std::wstring& logPath) {
         g_logCsReady = true;
     }
     g_logPath = logPath;
-    // Truncate previous session log
+    if (FileExistsW(logPath)) {
+        size_t dot = logPath.find_last_of(L'.');
+        std::wstring prevPath = (dot != std::wstring::npos)
+            ? logPath.substr(0, dot) + L".prev.log"
+            : logPath + L".prev";
+        MoveFileExW(logPath.c_str(), prevPath.c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
     HANDLE h = CreateFileW(logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                            nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
@@ -248,8 +254,14 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
             if (hasLegacyDir || hasStaticBundle) {
                 steam_mh::g_state.steamDir = steamDir;
                 steam_mh::g_state.themeDir = hasLegacyDir ? legacyThemeDir : staticDir;
-                steam_mh::LogInit(steam_mh::g_state.themeDir + L"\\steam_mh.log");
-                steam_mh::LogInfo("=== SteamBackdrop Proxy DLL Loaded (x64) ===");
+                std::wstring logFile = steam_mh::g_state.themeDir + L"\\steam_mh.log";
+                steam_mh::LogInit(logFile);
+                steam_mh::LogInfo("=== SteamBackdrop Proxy DLL Loaded (x64, built %s %s) ===", __DATE__, __TIME__);
+                steam_mh::LogInfo("[Init] mode=%s steamDir=%s themeDir=%s logPath=%s",
+                                  hasLegacyDir ? "legacy steam_mh" : "static bundle.json",
+                                  steam_mh::WideToUtf8(steamDir).c_str(),
+                                  steam_mh::WideToUtf8(steam_mh::g_state.themeDir).c_str(),
+                                  steam_mh::WideToUtf8(logFile).c_str());
                 steam_mh::InstallProcessHooks();
                 steam_mh::g_workerThread = CreateThread(
                     nullptr, 0, &steam_mh::WorkerThreadProc, nullptr, 0, nullptr);
@@ -258,6 +270,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
     } else if (fdwReason == DLL_PROCESS_DETACH) {
         steam_mh::g_state.stopRequested.store(true);
         if (lpvReserved == nullptr) {
+            steam_mh::LogInfo("=== SteamBackdrop Proxy DLL Unloading ===");
             steam_mh::UninstallProcessHooks();
             if (steam_mh::g_workerThread) {
                 WaitForSingleObject(steam_mh::g_workerThread, 500);

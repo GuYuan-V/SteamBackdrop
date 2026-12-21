@@ -227,13 +227,84 @@ html.smh-enabled.smh-hide-whatsnew [data-smh-whatsnew="1"] {
   display: none !important;
 }
 
-/* Optional Store & Community subtle accent styling */
-html.smh-enabled.smh-store body {
-  background: #0c141d !important;
+/* Store & Community wallpaper & translucent frosted glass (only when smh-store-bg is resolved) */
+html.smh-enabled.smh-store.smh-store-bg #smh-bg-layer {
+  background-image: var(--smh-bg-store, var(--smh-bg-main)) !important;
 }
 
+html.smh-enabled.smh-store.smh-store-bg,
+html.smh-enabled.smh-store.smh-store-bg body,
+html.smh-enabled.smh-store.smh-store-bg body.v6,
+html.smh-enabled.smh-store.smh-store-bg body.v7,
+html.smh-enabled.smh-store.smh-store-bg body.flat_page,
+html.smh-enabled.smh-store.smh-store-bg body.responsive_page,
+html.smh-enabled.smh-store.smh-store-bg .responsive_page_frame,
+html.smh-enabled.smh-store.smh-store-bg .responsive_page_content,
+html.smh-enabled.smh-store.smh-store-bg .page_content_ctn,
+html.smh-enabled.smh-store.smh-store-bg .home_page_body_ctn,
+html.smh-enabled.smh-store.smh-store-bg .home_page_content,
+html.smh-enabled.smh-store.smh-store-bg .home_page_gutter,
+html.smh-enabled.smh-store.smh-store-bg .home_tab_bg_ctn,
+html.smh-enabled.smh-store.smh-store-bg .top_new_releases_background,
+html.smh-enabled.smh-store.smh-store-bg .responsive_page_template_content,
+html.smh-enabled.smh-store.smh-store-bg .page_background_holder,
+html.smh-enabled.smh-store.smh-store-bg .apphub_background,
+html.smh-enabled.smh-store.smh-store-bg .apphub_HomeHeaderContent,
+html.smh-enabled.smh-store.smh-store-bg .community_home_header_bg,
+html.smh-enabled.smh-store.smh-store-bg .workshop_home_content_inner {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html.smh-enabled.smh-store.smh-store-bg body > *:not(#smh-bg-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+html.smh-enabled.smh-store #global_header,
+html.smh-enabled.smh-store .store_header,
+html.smh-enabled.smh-store .store_nav_bg,
 html.smh-enabled.smh-store .store_nav,
-html.smh-enabled.smh-store #global_header {
-  background: rgba(10, 16, 24, 0.94) !important;
-  border-bottom: 1px solid rgba(var(--smh-accent-rgb), 0.32) !important;
+html.smh-enabled.smh-store #store_nav_area,
+html.smh-enabled.smh-store .responsive_header,
+html.smh-enabled.smh-store #footer {
+  background: rgba(8, 13, 20, var(--smh-store-alpha, var(--smh-header-alpha, 0.82))) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(118%) !important;
+  border-color: rgba(var(--smh-accent-rgb), 0.28) !important;
+}
+
+html.smh-enabled.smh-store .home_ctn,
+html.smh-enabled.smh-store .home_cluster_ctn,
+html.smh-enabled.smh-store .ctn_background,
+html.smh-enabled.smh-store .sale_capsule_carousel,
+html.smh-enabled.smh-store .home_tabs_content,
+html.smh-enabled.smh-store .tab_item,
+html.smh-enabled.smh-store .search_result_row,
+html.smh-enabled.smh-store .game_area_description,
+html.smh-enabled.smh-store .game_area_purchase_game,
+html.smh-enabled.smh-store .game_area_purchase_game_wrapper,
+html.smh-enabled.smh-store .block,
+html.smh-enabled.smh-store .block_content,
+html.smh-enabled.smh-store .glance_ctn,
+html.smh-enabled.smh-store .review_box,
+html.smh-enabled.smh-store .apphub_Card,
+html.smh-enabled.smh-store .apphub_HeaderStandardTop,
+html.smh-enabled.smh-store .community_home_header,
+html.smh-enabled.smh-store .community_home_search_box,
+html.smh-enabled.smh-store .community_home_app_shortcuts,
+html.smh-enabled.smh-store .detailBox,
+html.smh-enabled.smh-store .panel,
+html.smh-enabled.smh-store .workshop_item_header,
+html.smh-enabled.smh-store .forum_topic,
+html.smh-enabled.smh-store .forum_op,
+html.smh-enabled.smh-store .commentthread_comment,
+html.smh-enabled.smh-store .profile_header_bg,
+html.smh-enabled.smh-store .profile_customization,
+html.smh-enabled.smh-store .profile_customization_block {
+  background: rgba(10, 16, 24, var(--smh-store-alpha, var(--smh-maincontent-alpha, 0.72))) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(118%) !important;
+  border-color: rgba(var(--smh-accent-rgb), 0.22) !important;
 }

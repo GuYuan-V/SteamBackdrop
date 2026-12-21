@@ -1,11 +1,17 @@
 // Bundled before static_bootstrap.js. Nothing is installed until the user picks a style.
-(function () {
+(function __steamMhInitPicker() {
   const sessions = new Set();
   const properties = [
     'color', 'background-color', 'opacity', 'font-family', 'font-size', 'font-weight',
     'line-height', 'border', 'border-radius', 'box-shadow', 'backdrop-filter',
     'display', 'width', 'height', 'padding', 'margin', 'gap'
   ];
+  let seq = 0;
+  window.__steamMhPickerState = { active: false, id: 0 };
+
+  function mhLog(level, scope, msg) {
+    try { (window.__steamMhLog || window.opener?.__steamMhLog)?.(level, scope, msg); } catch (_) {}
+  }
 
   function selectorFor(target) {
     const doc = target.ownerDocument;
@@ -80,8 +86,13 @@
   }
 
   function stop(except) {
+    const hadActive = sessions.size > 0;
     for (const dispose of sessions) {
       if (dispose !== except) dispose();
+    }
+    if (!except) {
+      window.__steamMhPickerState = { active: false, id: seq };
+      if (hadActive) mhLog('INFO', 'picker', 'stopped');
     }
   }
 
@@ -121,7 +132,7 @@
         #status { display:block; font-size:12px; margin-top:9px; color:#adbdcb }
       </style>
       <div id="highlight" hidden></div>
-      <div id="hint">单击界面元素选取样式<button id="cancel">取消 Esc</button></div>
+      <div id="hint">单击界面元素选取样式（下拉/悬停可按 F2 直接捕获）<button id="cancel">取消 Esc</button></div>
       <section id="panel" hidden aria-label="样式详情">
         <header><strong>选取样式</strong><button id="parent">父级</button><button id="child">子级</button>
           <button id="again">重选</button><button id="close" title="Esc">关闭</button></header>
@@ -140,6 +151,7 @@
     const options = { capture: true, signal: controller.signal };
     const chain = [];
     let index = 0;
+    let lastHover = null;
     function dispose() {
       sessions.delete(dispose);
       controller.abort();
@@ -158,13 +170,29 @@
       mark(el);
       get('parent').disabled = index === chain.length - 1;
       get('child').disabled = index === 0;
-      get('selector').value = selectorFor(el);
+      const isStore = doc.documentElement.classList.contains('smh-store');
+      const rawSel = selectorFor(el);
+      const finalSel = isStore && !rawSel.startsWith('html.smh-enabled') ? 'html.smh-enabled.smh-store ' + rawSel : rawSel;
+      get('selector').value = finalSel;
       // Keep the selector in the text area too, so Ctrl+C still copies a complete rule.
       const values = declarations(w.getComputedStyle(el), properties);
-      get('computed').value = get('selector').value + ' {\n  ' + values.join('\n  ') + '\n}';
+      get('computed').value = finalSel + ' {\n  ' + values.join('\n  ') + '\n}';
       get('rules').value = matchingRules(w, el);
       get('copy-rules').disabled = !get('rules').value;
-      get('status').textContent = '原版规则仅列出可读取的直接匹配项，省略资源地址和内容。';
+      get('status').textContent = isStore
+        ? '商店/社区部分跨域样式表受浏览器保护无法读取，直接点「复制为 CSS」或「复制选择器」即可在效果编辑器中修改。'
+        : '原版规则仅列出可读取的直接匹配项，省略资源地址和内容。';
+    }
+
+    function selectTarget(target, clientX, via = 'click') {
+      stop(dispose);
+      window.__steamMhPickerState = { active: false, id: seq };
+      for (let el = target; el; el = el.parentElement) chain.push(el);
+      get('hint').hidden = true;
+      if (clientX > w.innerWidth / 2) panel.style.left = '10px';
+      panel.hidden = false;
+      show();
+      mhLog('INFO', 'picker', `captured via=${via} selector=${get('selector').value}`);
     }
 
     function onPointer(event) {
@@ -172,6 +200,7 @@
       const target = event.target;
       if (!target?.classList || target.ownerDocument !== doc) return;
       if (event.type === 'pointermove') {
+        lastHover = target;
         mark(target);
         return;
       }
@@ -179,12 +208,7 @@
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.type !== 'click') return;
-      stop(dispose);
-      for (let el = target; el; el = el.parentElement) chain.push(el);
-      get('hint').hidden = true;
-      if (event.clientX > w.innerWidth / 2) panel.style.left = '10px';
-      panel.hidden = false;
-      show();
+      selectTarget(target, event.clientX);
     }
 
     for (const id of ['selector', 'computed', 'rules']) {
@@ -201,6 +225,7 @@
           field.focus();
           field.select();
           get('status').textContent = '无法自动复制，已选中文本，请按 Ctrl+C。';
+          mhLog('WARN', 'picker', `clipboard write failed for field=${id}, fell back to manual select`);
         }
       };
     }
@@ -209,6 +234,12 @@
     get('again').onclick = () => start(windows);
     get('close').onclick = get('cancel').onclick = () => stop();
     w.addEventListener('keydown', event => {
+      if (event.key === 'F2' && panel.hidden && lastHover) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        selectTarget(lastHover, lastHover.getBoundingClientRect().left, 'F2');
+        return;
+      }
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -221,11 +252,19 @@
     doc.body.appendChild(host);
   }
 
-  function start(windows) {
+  function start(windows, opts) {
     stop();
+    if (!opts?.storePage) {
+      window.__steamMhPickerState = { active: true, id: ++seq };
+    }
+    mhLog('INFO', 'picker', `started windows=${windows.length} storePage=${!!opts?.storePage} id=${seq}`);
     for (const w of windows) {
       try { install(w, windows); } catch (_) { /* Closed or cross-origin popup. */ }
     }
   }
-  window.__steamMhPicker = { start, stop };
+  function isWaiting() {
+    return Array.from(document.querySelectorAll('steam-mh-picker')).some(h => h.shadowRoot?.getElementById('panel')?.hidden);
+  }
+  window.__steamMhPicker = { start, stop, isWaiting };
+  window.__steamMhPickerCode = '(' + __steamMhInitPicker.toString() + ')();';
 })();

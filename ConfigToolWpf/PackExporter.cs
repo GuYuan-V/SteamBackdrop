@@ -101,6 +101,9 @@ public static class PackExporter
                 BuildInstallGuide(names, defaultPack, includeEntry, includeInstaller, hasDll, version),
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         }
+        AppLogger.Info("Export",
+            $"Exported folder={folder} packs=[{string.Join(",", names)}] default='{defaultPack}' " +
+            $"entry={includeEntry} installer={includeInstaller} hasDll={hasDll} guide={includeGuide}");
         return folder;
     }
 
@@ -159,6 +162,7 @@ public static class PackExporter
             - Steam 更新后美化失效：Steam 大版本更新可能恢复 steamui\index.html；请使用 -noverifyfiles 快捷方式启动，或在更新后重新运行一次「美化包安装器.exe」导入。
             - 商店/社区网页仍是深色：零 DLL 模式（方案 B）受浏览器同源限制无法注入网页正文；切换到方案 A（version.dll）并完全重启一次 Steam 即可。
             - 为什么不要把 version.dll 放在安装器同目录：本包将其放在 loader\version.dll，避免 Windows 加载到安装器自身；请勿随意移到美化包安装器.exe 旁边。
+            - 安装失败或美化未生效怎么排查：点击「美化包安装器.exe」右上角「导出日志…」一键打包日志（含安装器日志 installer.log、软件日志与 Steam 运行日志）；或在 Steam 顶栏点击「美化包 → 日志」查看实时加载日志。
             """;
     }
 
@@ -181,6 +185,7 @@ public static class PackExporter
         }
 
         var main = Slot(cfg.mainBackground);
+        var store = string.IsNullOrWhiteSpace(cfg.storeBackground) ? main : Slot(cfg.storeBackground);
         var friends = string.IsNullOrWhiteSpace(cfg.friendsBackground) ? main : Slot(cfg.friendsBackground);
         var chat = string.IsNullOrWhiteSpace(cfg.chatBackground) ? friends : Slot(cfg.chatBackground);
         var login = string.IsNullOrWhiteSpace(cfg.loginBackground) ? main : Slot(cfg.loginBackground);
@@ -189,10 +194,10 @@ public static class PackExporter
         string theme = Path.Combine(dir, "theme.css");
         var effects = EffectFiles.Load(dir);
         return JsonSerializer.SerializeToNode(new {
-            name, cfg.themeFriends, cfg.overridesOnly, styleFile = StylePath(name), cfg.bgPosition,
+            name, cfg.themeFriends, cfg.themeStore, cfg.overridesOnly, styleFile = StylePath(name), cfg.bgPosition,
             hideWhatsNew = !cfg.overridesOnly && cfg.hideWhatsNew,
             transparentSidebar = !cfg.overridesOnly && cfg.transparentSidebar,
-            varsCss = cfg.overridesOnly ? "" : BuildVariablesCss(cfg, main.Css, friends.Css, chat.Css, login.Css, settings.Css, overlay.Css),
+            varsCss = cfg.overridesOnly ? "" : BuildVariablesCss(cfg, main.Css, friends.Css, chat.Css, login.Css, settings.Css, overlay.Css, store.Css),
             themeCss = cfg.overridesOnly ? "" : File.Exists(theme) ? File.ReadAllText(theme) : Asset("theme.css"),
             customCss = EffectFiles.Css(effects), effectsHtml = EffectFiles.Frame(effects),
             videos = new { main = main.Video, friends = friends.Video, chat = chat.Video,
@@ -221,17 +226,19 @@ public static class PackExporter
     }
 
     internal static string BuildVariablesCss(
-        ThemeConfigData cfg, string mainBg, string frBg, string chBg, string lgBg, string stBg, string ovBg)
+        ThemeConfigData cfg, string mainBg, string frBg, string chBg, string lgBg, string stBg, string ovBg, string storeBg = "none")
     {
         string rgb = HexToRgbTuple(cfg.accentColor);
         double ga = Math.Clamp(cfg.globalDarkness, 0, 85) / 100.0;
         double sa = Math.Clamp(cfg.sidebarOpacity, 0, 90) / 100.0;
         double ma = Math.Clamp(cfg.mainContentDarkness, 0, 90) / 100.0;
+        double sta = Math.Clamp(cfg.storeOpacity, 0, 95) / 100.0;
         double ha = Math.Min(0.88, (Math.Clamp(cfg.sidebarOpacity, 0, 90) + 16) / 100.0);
 
         return
             ":root {\n" +
             $"  --smh-bg-main: {mainBg};\n" +
+            $"  --smh-bg-store: {storeBg};\n" +
             $"  --smh-bg-friends: {frBg};\n" +
             $"  --smh-bg-chat: {chBg};\n" +
             $"  --smh-bg-login: {lgBg};\n" +
@@ -244,6 +251,7 @@ public static class PackExporter
             $"  --smh-global-alpha: {ga.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
             $"  --smh-sidebar-alpha: {sa.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
             $"  --smh-maincontent-alpha: {ma.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
+            $"  --smh-store-alpha: {sta.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
             $"  --smh-header-alpha: {ha.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
             $"  --smh-gamelist-blur: {Math.Clamp(cfg.gameListBlurPx, 0, 30)}px;\n" +
             $"  --smh-maincontent-blur: {Math.Clamp(cfg.mainContentBlurPx, 0, 30)}px;\n" +

@@ -524,6 +524,15 @@ class Exports
         CheckEmbeddedEditor(temp, template);
         var editor = new MainWindow(root, steam);
         Render(editor, Path.Combine(temp, "editor.png"));
+        ((Button)editor.FindName("BtnNavInstall")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(((FrameworkElement)editor.FindName("InstallPanel")).Visibility == Visibility.Visible &&
+            ((FrameworkElement)editor.FindName("AppearancePanel")).Visibility == Visibility.Collapsed,
+            "Install & mode navigation must show only the install page");
+        Render(editor, Path.Combine(temp, "editor-install.png"));
+        ((Button)editor.FindName("BtnAppearance")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(((FrameworkElement)editor.FindName("AppearancePanel")).Visibility == Visibility.Visible &&
+            ((FrameworkElement)editor.FindName("InstallPanel")).Visibility == Visibility.Collapsed,
+            "Appearance navigation must return to the appearance page");
         var list = (ComboBox)editor.FindName("CmbPack");
         Check(list.Items.Count == 4 && (string)list.SelectedItem == primary, "Draft list");
         ((Slider)editor.FindName("SldGlobalDark")).Value = 47;
@@ -561,7 +570,11 @@ class Exports
         using var doc = JsonDocument.Parse(json);
         var packs = doc.RootElement.GetProperty("packs");
         Check(packs.GetArrayLength() == 2 && packs[1].GetProperty("name").GetString() == second, "Multi-selection");
+        Check(packs[0].GetProperty("themeStore").GetBoolean(), "亮色主题 must serialize themeStore=true");
+        Check(!packs[1].GetProperty("themeStore").GetBoolean(), "Default custom pack must serialize themeStore=false");
         Check(packs[0].GetProperty("varsCss").GetString().Contains("0.47"), "Invariant CSS");
+        Check(packs[0].GetProperty("varsCss").GetString().Contains("--smh-store-alpha:") &&
+              packs[0].GetProperty("varsCss").GetString().Contains("--smh-bg-store:"), "Store CSS variables must be emitted");
         Check(packs[1].GetProperty("customCss").GetString().Contains(".hello"), "Custom styles");
         Check(packs[1].GetProperty("customCss").GetString().Contains(".glow"), "Multiple CSS");
         string effects = packs[1].GetProperty("effectsHtml").GetString();
@@ -757,6 +770,10 @@ class Exports
         Check(wechatImg != null && wechatImg.PixelWidth == 500 && wechatImg.PixelHeight == 500 &&
             alipayImg != null && alipayImg.PixelWidth == 500 && alipayImg.PixelHeight == 500,
             "AboutWindow must load both embedded 500x500 sponsor QR codes");
+        Check(about.FindName("LnkAppLog") is System.Windows.Documents.Hyperlink &&
+            about.FindName("LnkSteamLog") is System.Windows.Documents.Hyperlink &&
+            about.FindName("LnkExportLogs") is System.Windows.Documents.Hyperlink,
+            "AboutWindow must expose app, Steam, and export log links");
         Render(about, Path.Combine(temp, "about.png"));
         about.Close();
 
@@ -768,8 +785,189 @@ class Exports
         var iaImg = (BitmapSource)((Image)aboutInstaller.FindName("ImgAlipay")).Source;
         Check(iwImg != null && iwImg.PixelWidth == 500 && iaImg != null && iaImg.PixelWidth == 500,
             "Installer AboutWindow must still load both embedded sponsor QR codes");
+        Check(aboutInstaller.FindName("LnkAppLog") is System.Windows.Documents.Hyperlink &&
+            aboutInstaller.FindName("LnkSteamLog") is System.Windows.Documents.Hyperlink &&
+            aboutInstaller.FindName("LnkExportLogs") is System.Windows.Documents.Hyperlink,
+            "Installer AboutWindow must expose app, Steam, and export log links");
         Render(aboutInstaller, Path.Combine(temp, "about-installer.png"));
         aboutInstaller.Close();
+
+        var installerWin = new PackInstallerWindow(embeddedExport);
+        Check(installerWin.FindName("BtnExportLogs") is Button,
+            "PackInstallerWindow must expose BtnExportLogs");
+        Render(installerWin, Path.Combine(temp, "installer.png"));
+        installerWin.Close();
+
+        // Isolated AppLogger rotation, installer.log separation, and diagnostic zip export tests.
+        string logTestDir = Path.Combine(temp, "LogsTest");
+        AppLogger.WriteToDirectory(logTestDir, "INFO", "UnitTest", "hello info", maxBytes: 256);
+        AppLogger.WriteToDirectory(logTestDir, "WARN", "UnitTest", "hello warn", maxBytes: 256);
+        AppLogger.WriteToDirectory(logTestDir, "ERROR", "UnitTest", "hello error", new InvalidOperationException("boom"), maxBytes: 256);
+        string appLogFile = Path.Combine(logTestDir, "app.log");
+        Check(File.Exists(appLogFile), "AppLogger must create app.log");
+        string firstText = File.ReadAllText(appLogFile);
+        Check(firstText.Contains("[ERROR] [UnitTest] hello error | InvalidOperationException: boom"),
+            "AppLogger must record level, scope, message, and exception details");
+        AppLogger.WriteToDirectory(logTestDir, "INFO", "UnitTest", new string('x', 220), maxBytes: 256);
+        Check(File.Exists(Path.Combine(logTestDir, "app.log.1")) && File.Exists(appLogFile),
+            "AppLogger must rotate app.log to app.log.1 when maxBytes is exceeded");
+
+        AppLogger.WriteToDirectory(logTestDir, "INFO", "Installer", "inst start", maxBytes: 256, fileName: "installer.log");
+        AppLogger.WriteToDirectory(logTestDir, "INFO", "Installer", new string('y', 230), maxBytes: 256, fileName: "installer.log");
+        Check(File.Exists(Path.Combine(logTestDir, "installer.log")) &&
+            File.Exists(Path.Combine(logTestDir, "installer.log.1")),
+            "AppLogger must write and rotate installer.log independently");
+
+        string fakeSteamLogRoot = Path.Combine(temp, "SteamLogProbe");
+        Check(AppLogger.FindSteamLogPath(fakeSteamLogRoot) == "", "Missing Steam log must return empty");
+        string legacyLog = Path.Combine(fakeSteamLogRoot, "steam_mh", "steam_mh.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyLog)!);
+        File.WriteAllText(legacyLog, "legacy");
+        File.SetLastWriteTimeUtc(legacyLog, DateTime.UtcNow.AddMinutes(-5));
+        Check(AppLogger.FindSteamLogPath(fakeSteamLogRoot) == legacyLog, "Should detect legacy steam_mh.log");
+        string staticLog = Path.Combine(fakeSteamLogRoot, "steamui", "steam_mh_static", "steam_mh.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(staticLog)!);
+        File.WriteAllText(staticLog, "static");
+        File.SetLastWriteTimeUtc(staticLog, DateTime.UtcNow);
+        Check(AppLogger.FindSteamLogPath(fakeSteamLogRoot) == staticLog, "Should prefer newer static steam_mh.log");
+
+        // Offline diagnostic zip export verification.
+        File.WriteAllText(Path.Combine(fakeSteamLogRoot, "steam.exe"), "fake-steam");
+        File.WriteAllBytes(Path.Combine(fakeSteamLogRoot, "version.dll"), [0x4D, 0x5A, 0x00, 0x01]);
+        File.WriteAllText(Path.Combine(fakeSteamLogRoot, "steamui", "index.html"), "<html><head></head><body></body></html>");
+        File.WriteAllText(Path.Combine(fakeSteamLogRoot, "steamui", "steam_mh_static", "steam_mh.prev.log"), "prev static");
+        File.WriteAllText(Path.Combine(fakeSteamLogRoot, "steamui", "steam_mh_static", "bundle.json"),
+            """{"rev":"testrev1","defaultPack":"DemoPack","enabled":true,"liveUpdates":true,"packs":[{"name":"DemoPack"}]}""");
+        string zipOut = Path.Combine(temp, "diag-test.zip");
+        var zipRes = AppLogger.ExportDiagnosticZipAsync(
+            zipOut, fakeSteamLogRoot, embeddedExport, sourceLabel: "UnitTest",
+            overrideLogDir: logTestDir, collectLiveSteamJs: false).GetAwaiter().GetResult();
+        Check(File.Exists(zipOut) && zipRes.FileCount >= 5, "Diagnostic zip must be created with all logs and summary");
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(zipOut))
+        {
+            var entryNames = archive.Entries.Select(e => e.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (string required in new[]
+            {
+                "summary.txt", "logs/installer.log", "logs/app.log",
+                "steam_static/steam_mh.log", "steam_static/steam_mh.prev.log"
+            })
+            {
+                Check(entryNames.Contains(required), "Diagnostic zip missing entry: " + required);
+            }
+            using var reader = new StreamReader(archive.GetEntry("summary.txt")!.Open());
+            string sumText = reader.ReadToEnd();
+            Check(sumText.Contains("HasEntryTag: False") &&
+                sumText.Contains("VersionDll: exists") &&
+                sumText.Contains("DemoPack") &&
+                sumText.Contains("Source: UnitTest"),
+                "Diagnostic summary missing expected environment diagnostics");
+        }
+
+        // Check main window exposes direct Logs and Import Draft buttons.
+        var mainProbe = new MainWindow();
+        Check(mainProbe.FindName("BtnLogs") is Button, "MainWindow must expose BtnLogs button");
+        Check(mainProbe.FindName("BtnImportDraft") is Button, "MainWindow must expose BtnImportDraft button");
+        mainProbe.Close();
+
+        // DraftImporter end-to-end tests: exported folder, duplicate non-overwrite, zip, raw config dir, Zip Slip rejection.
+        string importWorkspace = Path.Combine(temp, "DraftImportWS");
+        var importedFromExport = DraftImporter.ImportFromPath(embeddedExport, importWorkspace);
+        Check(importedFromExport.ImportedNames.Length == 1 && importedFromExport.PrimaryName == primary,
+            "DraftImporter must restore primary pack from exported folder");
+        string importedPackDir = Path.Combine(importWorkspace, "packs", importedFromExport.PrimaryName);
+        Check(File.Exists(Path.Combine(importedPackDir, "config.json")) &&
+            File.Exists(Path.Combine(importedPackDir, "custom.css")),
+            "Imported draft must include config.json and custom.css");
+        var importedCfg = PackExporter.ReadConfig(importedPackDir);
+        Check(!string.IsNullOrEmpty(importedCfg.mainBackground) &&
+            File.Exists(Path.Combine(importedPackDir, "backgrounds", importedCfg.mainBackground)),
+            "Imported draft must copy referenced main background");
+
+        // Re-importing the same pack must NOT overwrite existing draft.
+        var importedDup = DraftImporter.ImportFromPath(embeddedExport, importWorkspace);
+        Check(importedDup.PrimaryName == primary + "-导入" &&
+            Directory.Exists(Path.Combine(importWorkspace, "packs", primary)),
+            "Duplicate draft import must allocate -导入 suffix without overwriting");
+
+        // Import from .zip archive.
+        string pkgZip = Path.Combine(temp, "shared-pack.zip");
+        System.IO.Compression.ZipFile.CreateFromDirectory(embeddedExport, pkgZip);
+        var importedZip = DraftImporter.ImportFromPath(pkgZip, importWorkspace);
+        Check(importedZip.PrimaryName == primary + "-导入-2",
+            "Importing same pack from .zip must succeed and auto-rename");
+
+        // Import from raw config.json draft directory (preserving effects/*.js).
+        string rawSrcDir = Path.Combine(temp, "RawDraftSrc");
+        Directory.CreateDirectory(Path.Combine(rawSrcDir, "effects"));
+        PackWorkspace.Create(rawSrcDir, new ThemeConfigData { accentColor = "#ff5588", storeOpacity = 42, themeStore = true, mainBackground = "" });
+        EffectFiles.Save(rawSrcDir, "effects/glow.js", "console.log('glow');");
+        var importedRaw = DraftImporter.ImportFromPath(rawSrcDir, importWorkspace);
+        string rawDstDir = Path.Combine(importWorkspace, "packs", importedRaw.PrimaryName);
+        var rawDstCfg = PackExporter.ReadConfig(rawDstDir);
+        Check(rawDstCfg.accentColor == "#ff5588" && rawDstCfg.storeOpacity == 42 && rawDstCfg.themeStore &&
+            File.Exists(Path.Combine(rawDstDir, "effects", "glow.js")),
+            "Importing raw draft directory must preserve config and effects/*.js");
+
+        // Zip Slip rejection test.
+        string evilZip = Path.Combine(temp, "evil.zip");
+        using (var za = System.IO.Compression.ZipFile.Open(evilZip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            var e = za.CreateEntry("../escape.txt");
+            using var sw = new StreamWriter(e.Open());
+            sw.Write("nope");
+        }
+        bool zipSlipBlocked = false;
+        try { DraftImporter.ImportFromPath(evilZip, importWorkspace); }
+        catch (InvalidDataException) { zipSlipBlocked = true; }
+        Check(zipSlipBlocked, "DraftImporter must reject Zip Slip path traversal entries");
+
+        // Effects JS round-trip from bundle.json effectsHtml.
+        string jsPackWs = Path.Combine(temp, "JsSrcWS");
+        string jsPackDir = Path.Combine(jsPackWs, "packs", "SparklePack");
+        Directory.CreateDirectory(jsPackDir);
+        PackWorkspace.Create(jsPackDir, new ThemeConfigData { mainBackground = "", accentColor = "#22c55e" });
+        EffectFiles.Save(jsPackDir, "effects/sparkle.js", "window.__testSparkle = 42;");
+        string jsPackExport = PackExporter.Export("", jsPackWs, ["SparklePack"], "SparklePack", temp, includeEntry: false);
+        var jsImportWs = Path.Combine(temp, "DraftImportJsWS");
+        var jsImported = DraftImporter.ImportFromPath(jsPackExport, jsImportWs);
+        string jsImportedDir = Path.Combine(jsImportWs, "packs", jsImported.PrimaryName);
+        string restoredJsPath = Path.Combine(jsImportedDir, "effects", "sparkle.js");
+        Check(File.Exists(restoredJsPath) &&
+            File.ReadAllText(restoredJsPath).Contains("window.__testSparkle = 42;"),
+            "DraftImporter must restore effects/sparkle.js from bundle.json effectsHtml");
+
+        // Verify LogViewerWindow reads app.log and installer.log cleanly.
+        var logWin = new LogViewerWindow(fakeSteamLogRoot, overrideLogDir: logTestDir, initialSource: "app");
+        var logBox = (TextBox)logWin.FindName("TxtLogContent");
+        var logSrc = (ComboBox)logWin.FindName("CmbLogSource");
+        Check(logBox.Text.Contains("hello") || logBox.Text.Contains("xxx"),
+            "LogViewerWindow must load app.log contents");
+        logSrc.SelectedIndex = 1; // installer.log
+        Check(logBox.Text.Contains("yyy"),
+            "LogViewerWindow must load installer.log when switched");
+        logSrc.SelectedIndex = 0;
+        Render(logWin, Path.Combine(temp, "logs-window.png"));
+        logWin.Close();
+
+        // Remembered UI preferences round-trip.
+        string prefsWs = Path.Combine(temp, "PrefsWS");
+        var prefs = AppPreferences.Load(prefsWs);
+        Check(!prefs.autoSync && !prefs.effectsAutoSave && prefs.lastPage == "appearance" && !prefs.optionsExpanded,
+            "AppPreferences defaults");
+        prefs.autoSync = true; prefs.effectsAutoSave = true; prefs.useLiveCapture = true;
+        prefs.lastPage = "install"; prefs.optionsExpanded = true; prefs.colorExpanded = false;
+        prefs.Save(prefsWs);
+        var reloaded = AppPreferences.Load(prefsWs);
+        Check(reloaded.autoSync && reloaded.effectsAutoSave && reloaded.useLiveCapture && reloaded.lastPage == "install" &&
+            reloaded.optionsExpanded && !reloaded.colorExpanded, "AppPreferences must persist across restarts");
+        var prefWin = new MainWindow(prefsWs, steam);
+        Check(((Expander)prefWin.FindName("OptionsSection")).IsExpanded &&
+            !((Expander)prefWin.FindName("ColorPresets")).IsExpanded &&
+            ((CheckBox)prefWin.FindName("ChkUseLiveCapture")).IsChecked == true,
+            "MainWindow must restore remembered sections and live capture option");
+        prefWin.Close();
+        File.WriteAllText(AppPreferences.PathFor(prefsWs), "{ broken json");
+        Check(AppPreferences.Load(prefsWs).lastPage == "appearance", "Corrupt preferences must fall back to defaults");
 
         Console.WriteLine("PASS: " + temp);
     }

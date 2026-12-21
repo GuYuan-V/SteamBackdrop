@@ -11,6 +11,10 @@
   if (!document.body || !document.documentElement.classList.contains('smh-enabled')) return;
   if (document.currentScript?.id === 'steam-mh-runtime' && !document.currentScript.isConnected) return;
 
+  function mhLog(level, scope, msg) {
+    try { (window.__steamMhLog || window.opener?.__steamMhLog)?.(level, scope, msg); } catch (_) {}
+  }
+
   // Author-provided scripts run only inside an opaque-origin visual layer.
   function syncEffects() {
     const html = window.__steamMhConfig?.effectsHtml;
@@ -65,15 +69,25 @@
         existingVideo.playsInline = true;
         existingVideo.setAttribute('muted', '');
         existingVideo.setAttribute('playsinline', '');
+        existingVideo.addEventListener('error', function () {
+          var code = existingVideo.error ? existingVideo.error.code : 'unknown';
+          var file = (existingVideo.currentSrc || videoUrl).split('/').pop().split('?')[0];
+          mhLog('WARN', 'runtime', 'bg video error code=' + code + ' file=' + file);
+        });
         bg.appendChild(existingVideo);
       }
       if (existingVideo.getAttribute('data-smh-src') !== videoUrl) {
         existingVideo.setAttribute('data-smh-src', videoUrl);
         existingVideo.src = videoUrl;
-        try { existingVideo.load(); } catch (e) {}
+        try { existingVideo.load(); } catch (e) { mhLog('WARN', 'runtime', 'bg video load threw: ' + (e?.message || e)); }
       }
       if (!document.hidden && existingVideo.paused) {
-        try { existingVideo.play().catch(function(){}); } catch (e) {}
+        try {
+          var p = existingVideo.play();
+          if (p && typeof p.catch === 'function') p.catch(function (e) {
+            if (e && e.name !== 'AbortError') mhLog('WARN', 'runtime', 'bg video play rejected: ' + (e.name || e.message || e));
+          });
+        } catch (e) {}
       }
       if (!window.__steamMhVisBound) {
         window.__steamMhVisBound = true;
@@ -259,6 +273,7 @@
   if (window.__steamMhConfig?.overridesOnly) {
     // Keep Steam's own surfaces intact. Only the author's CSS and optional visual layer apply.
     document.getElementById('smh-bg-layer')?.remove();
+    mhLog('INFO', 'runtime', 'overridesOnly mode active rev=' + (window.__steamMhConfig.rev || ''));
     return;
   }
   scanSurfaces();

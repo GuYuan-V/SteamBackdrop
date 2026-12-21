@@ -55,6 +55,7 @@ public static class PackInstaller
 
     public static PackInstallResult InstallFromFolder(string packageDir, string steamDir, string backupRoot, bool patchIndex = true)
     {
+        AppLogger.Info("Installer", $"InstallFromFolder start pkg={packageDir} steam={steamDir} patchIndex={patchIndex}");
         var summary = InspectPackage(packageDir);
         if (string.IsNullOrWhiteSpace(steamDir))
             throw new FileNotFoundException(@"请选择包含 steamui\index.html 的 Steam 根目录。");
@@ -219,6 +220,9 @@ public static class PackInstaller
         if (changeIndex) EffectFiles.AtomicWrite(index, html);
         EffectFiles.AtomicWrite(stamp, JsonSerializer.Serialize(new { rev }));
 
+        AppLogger.Info("Installer",
+            $"InstallFromFolder done installed=[{string.Join(",", incomingNames)}] loaderChanged={loaderChanged} " +
+            $"changeIndex={changeIndex} backup={backupDir}");
         return new PackInstallResult(incomingNames, backupDir, loaderChanged);
     }
 }
