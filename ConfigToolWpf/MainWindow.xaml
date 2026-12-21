@@ -253,7 +253,7 @@
 
                                     <!-- Left GameList -->
                                     <Grid Grid.Column="0" ClipToBounds="True">
-                                        <Rectangle Stretch="None">
+                                        <Rectangle x:Name="MiniSidebarBlurBg" Stretch="None">
                                             <Rectangle.Fill>
                                                 <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}"
                                                              Stretch="None" AlignmentX="Left" AlignmentY="Top"/>
@@ -289,7 +289,7 @@
 
                                     <!-- Right MainContent -->
                                     <Grid Grid.Column="1" ClipToBounds="True">
-                                        <Rectangle Stretch="None">
+                                        <Rectangle x:Name="MiniMainBlurBg" Stretch="None">
                                             <Rectangle.Fill>
                                                 <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}"
                                                              Stretch="None" AlignmentX="Right" AlignmentY="Top"/>
@@ -356,7 +356,7 @@
                                 <Border Width="280" Height="296" CornerRadius="2" ClipToBounds="True"
                                         BorderBrush="#5539C5BB" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Grid>
-                                        <Rectangle Stretch="None">
+                                        <Rectangle x:Name="MiniFriendsBlurBg" Stretch="None">
                                             <Rectangle.Fill>
                                                 <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
                                             </Rectangle.Fill>
@@ -402,7 +402,7 @@
                                 <Border Width="420" Height="296" CornerRadius="2" ClipToBounds="True"
                                         BorderBrush="#5539C5BB" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Grid>
-                                        <Rectangle Stretch="None">
+                                        <Rectangle x:Name="MiniChatBlurBg" Stretch="None">
                                             <Rectangle.Fill>
                                                 <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
                                             </Rectangle.Fill>
@@ -442,7 +442,7 @@
                                 <Border Width="320" Height="230" CornerRadius="2" ClipToBounds="True"
                                         BorderBrush="#5539C5BB" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Grid>
-                                        <Rectangle Stretch="None">
+                                        <Rectangle x:Name="MiniLoginBlurBg" Stretch="None">
                                             <Rectangle.Fill>
                                                 <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
                                             </Rectangle.Fill>
@@ -473,7 +473,7 @@
                                 <Border Width="440" Height="280" CornerRadius="2" ClipToBounds="True"
                                         BorderBrush="#5539C5BB" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Grid>
-                                        <Rectangle Stretch="None">
+                                        <Rectangle x:Name="MiniSettingsBlurBg" Stretch="None">
                                             <Rectangle.Fill>
                                                 <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
                                             </Rectangle.Fill>
@@ -556,7 +556,7 @@
 
                             <!-- REAL CAPTURED TRANSPARENT STEAM UI LAYER -->
                             <Grid x:Name="LiveRealUiLayer" Visibility="Collapsed" ClipToBounds="True">
-                                <Rectangle Stretch="None">
+                                <Rectangle x:Name="LiveRealBlurBg" Stretch="None">
                                     <Rectangle.Fill>
                                         <VisualBrush Visual="{Binding ElementName=PreviewWallpaperSource}" Stretch="None"/>
                                     </Rectangle.Fill>

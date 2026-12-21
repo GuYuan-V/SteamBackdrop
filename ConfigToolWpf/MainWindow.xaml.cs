@@ -59,6 +59,12 @@ public partial class MainWindow : Window
     private BitmapImage? _capturedRealUi;
     private bool _isPullingLive = false;
     private string _playingVideoPath = "";
+    private string _cachedBgPath = "";
+    private long _cachedBgWriteTicks;
+    private BitmapImage? _cachedBgBitmap;
+    private string _cachedBgMeta = "";
+    private DateTime _lastEditUtc;
+    private bool _importingMedia;
     private readonly AppPreferences _prefs;
     private bool _prefsReady;
 
@@ -128,6 +134,13 @@ public partial class MainWindow : Window
                     "草稿未保存", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes;
         };
         Closed += (_, _) => { _editTimer.Stop(); ReleaseEditor(); StopPreviewVideo(); };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized)
+                StopPreviewVideo();
+            else if (AppearancePanel.Visibility == Visibility.Visible && !_cfg.overridesOnly)
+                UpdatePreview();
+        };
     }
 
     private void StopPreviewVideo()
@@ -215,6 +228,10 @@ public partial class MainWindow : Window
         DraftNameBar.Visibility = Visibility.Collapsed;
         _activePackName = name;
         _activePackDir = dir;
+        _cachedBgPath = "";
+        _cachedBgWriteTicks = 0;
+        _cachedBgBitmap = null;
+        _cachedBgMeta = "";
         SyncUiFromConfig();
         UpdatePreview();
         _savedState = JsonSerializer.Serialize(_cfg);
@@ -293,9 +310,17 @@ public partial class MainWindow : Window
         }
     }
 
+    private static void ApplyBlurLayer(UIElement blurBg, System.Windows.Media.Effects.BlurEffect effect, double radius, bool allowBlur)
+    {
+        bool enable = allowBlur && radius > 0.1;
+        blurBg.Visibility = enable ? Visibility.Visible : Visibility.Collapsed;
+        effect.Radius = enable ? radius : 0;
+    }
+
     private void UpdatePreview()
     {
         if (_isInitializing) return;
+        _lastEditUtc = DateTime.UtcNow;
         ReadUiIntoConfig();
         _effects?.SetOriginalMode(_cfg.overridesOnly);
         _effects?.SetFriendsMode(_cfg.themeFriends);
@@ -314,6 +339,23 @@ public partial class MainWindow : Window
             StopPreviewVideo();
         }
         else PreviewWallpaperSource.Visibility = Visibility.Visible;
+
+        (string slotVal, string modeLabel) = _activePage switch
+        {
+            "store"    => (_cfg.storeBackground, "商店/社区背景"),
+            "friends"  => (_cfg.friendsBackground, "好友列表背景"),
+            "chat"     => (!string.IsNullOrWhiteSpace(_cfg.chatBackground) ? _cfg.chatBackground : _cfg.friendsBackground, "聊天窗口背景"),
+            "login"    => (_cfg.loginBackground, "登录界面背景"),
+            "settings" => (_cfg.settingsBackground, "设置弹窗背景"),
+            "overlay"  => (_cfg.overlayBackground, "覆盖层背景"),
+            _          => (_cfg.mainBackground, "主界面背景")
+        };
+        bool inherited = _activePage != "main" && string.IsNullOrWhiteSpace(slotVal);
+        string bgSetting = inherited ? _cfg.mainBackground : slotVal;
+        string fullPath = PackExporter.ResolveMedia(_themeRootDir, _activePackDir, bgSetting);
+        string inheritNote = inherited ? "（跟随主背景）" : "";
+        string ext = string.IsNullOrEmpty(fullPath) ? "" : Path.GetExtension(fullPath).ToLowerInvariant();
+        bool isVideo = PackExporter.VideoExts.Contains(ext);
 
         LblGlobalDark.Text = $"{_cfg.globalDarkness}%";
         LblGameListBlur.Text = $"{_cfg.gameListBlurPx} px";
@@ -341,23 +383,16 @@ public partial class MainWindow : Window
         bool original = _cfg.overridesOnly;
         PreviewGlobalScrim.Opacity = original ? 0 : _cfg.globalDarkness / 100.0;
 
-        MiniSidebarBlurEffect.Radius = !original && _cfg.transparentSidebar ? _cfg.gameListBlurPx * 1.15 : 0;
         byte sbA = (byte)Math.Round((_cfg.transparentSidebar ? _cfg.sidebarOpacity : 88) * 2.55);
         MiniSidebarTint.Background = new SolidColorBrush(original ? MediaColor.FromRgb(34, 43, 53) : MediaColor.FromArgb(sbA, 8, 13, 20));
 
         double blur = original ? 0 : _cfg.mainContentBlurPx * 1.15;
-        MiniMainBlurEffect.Radius = blur;
         byte mcA = (byte)Math.Round((_activePage == "store" ? (_cfg.themeStore ? _cfg.storeOpacity : 92) : _cfg.mainContentDarkness) * 2.55);
         var mcBrush = new SolidColorBrush(original ? MediaColor.FromRgb(27, 40, 56) : MediaColor.FromArgb(mcA, 8, 13, 20));
         MiniMainTint.Background = mcBrush;
-
-        MiniFriendsBlurEffect.Radius = blur;
         MiniFriendsTint.Background = mcBrush;
-        MiniChatBlurEffect.Radius = blur;
         MiniChatTint.Background = mcBrush;
-        MiniLoginBlurEffect.Radius = blur;
         MiniLoginTint.Background = mcBrush;
-        MiniSettingsBlurEffect.Radius = blur;
         MiniSettingsTint.Background = mcBrush;
         MiniOverlayTint.Background = original ? mcBrush : new SolidColorBrush(MediaColor.FromArgb((byte)Math.Min(210, mcA + 20), 8, 13, 20));
 
@@ -367,9 +402,6 @@ public partial class MainWindow : Window
         if (showRealPixelOverlay)
         {
             LiveRealUiImage.Source = _capturedRealUi;
-            LiveRealBlurEffect.Radius = original || (_activePage == "store" && !_cfg.themeStore)
-                ? 0
-                : ((_cfg.gameListBlurPx + _cfg.mainContentBlurPx) * 0.5) * 0.85;
             LiveRealTint.Opacity = original
                 ? 0
                 : _activePage == "store"
@@ -377,18 +409,39 @@ public partial class MainWindow : Window
                     : Math.Clamp(_cfg.mainContentDarkness / 220.0, 0.0, 0.45);
         }
 
+        bool showMainUi = !showRealPixelOverlay && (_activePage == "main" || _activePage == "store");
+        bool showFriendsUi = !showRealPixelOverlay && _activePage == "friends";
+        bool showChatUi = !showRealPixelOverlay && _activePage == "chat";
+        bool showLoginUi = !showRealPixelOverlay && _activePage == "login";
+        bool showSettingsUi = !showRealPixelOverlay && _activePage == "settings";
+        bool showOverlayUi = !showRealPixelOverlay && _activePage == "overlay";
+
+        // Disable VisualBrush + BlurEffect when playing a live video (prevents WPF render-thread stalls)
+        // and on hidden preview panels. Translucent tint layers still overlay video smoothly.
+        bool allowBlur = !original && !isVideo && !IsEditing;
+        ApplyBlurLayer(MiniSidebarBlurBg, MiniSidebarBlurEffect, _cfg.transparentSidebar ? _cfg.gameListBlurPx * 1.15 : 0, allowBlur && showMainUi);
+        ApplyBlurLayer(MiniMainBlurBg, MiniMainBlurEffect, blur, allowBlur && showMainUi);
+        ApplyBlurLayer(MiniFriendsBlurBg, MiniFriendsBlurEffect, blur, allowBlur && showFriendsUi);
+        ApplyBlurLayer(MiniChatBlurBg, MiniChatBlurEffect, blur, allowBlur && showChatUi);
+        ApplyBlurLayer(MiniLoginBlurBg, MiniLoginBlurEffect, blur, allowBlur && showLoginUi);
+        ApplyBlurLayer(MiniSettingsBlurBg, MiniSettingsBlurEffect, blur, allowBlur && showSettingsUi);
+        double liveRadius = (_activePage == "store" && !_cfg.themeStore)
+            ? 0
+            : ((_cfg.gameListBlurPx + _cfg.mainContentBlurPx) * 0.5) * 0.85;
+        ApplyBlurLayer(LiveRealBlurBg, LiveRealBlurEffect, liveRadius, allowBlur && showRealPixelOverlay);
+
         byte hdA = (byte)Math.Round(Math.Min(88, _cfg.sidebarOpacity + 16) * 2.55);
         MiniTopBar.Background = MiniBottomBar.Background = new SolidColorBrush(
             original ? MediaColor.FromRgb(23, 29, 37) : MediaColor.FromArgb(hdA, 8, 13, 20));
 
         MiniWhatsNewShelf.Visibility = !original && _cfg.hideWhatsNew ? Visibility.Collapsed : Visibility.Visible;
 
-        MiniMainUi.Visibility     = (!showRealPixelOverlay && (_activePage == "main" || _activePage == "store")) ? Visibility.Visible : Visibility.Collapsed;
-        MiniFriendsUi.Visibility  = (!showRealPixelOverlay && _activePage == "friends")  ? Visibility.Visible : Visibility.Collapsed;
-        MiniChatUi.Visibility     = (!showRealPixelOverlay && _activePage == "chat")     ? Visibility.Visible : Visibility.Collapsed;
-        MiniLoginUi.Visibility    = (!showRealPixelOverlay && _activePage == "login")    ? Visibility.Visible : Visibility.Collapsed;
-        MiniSettingsUi.Visibility = (!showRealPixelOverlay && _activePage == "settings") ? Visibility.Visible : Visibility.Collapsed;
-        MiniOverlayUi.Visibility  = (!showRealPixelOverlay && _activePage == "overlay")  ? Visibility.Visible : Visibility.Collapsed;
+        MiniMainUi.Visibility     = showMainUi     ? Visibility.Visible : Visibility.Collapsed;
+        MiniFriendsUi.Visibility  = showFriendsUi  ? Visibility.Visible : Visibility.Collapsed;
+        MiniChatUi.Visibility     = showChatUi     ? Visibility.Visible : Visibility.Collapsed;
+        MiniLoginUi.Visibility    = showLoginUi    ? Visibility.Visible : Visibility.Collapsed;
+        MiniSettingsUi.Visibility = showSettingsUi ? Visibility.Visible : Visibility.Collapsed;
+        MiniOverlayUi.Visibility  = showOverlayUi  ? Visibility.Visible : Visibility.Collapsed;
 
         if (_cfg.overridesOnly || IsEditing) return;
         switch (_cfg.bgPosition)
@@ -419,26 +472,9 @@ public partial class MainWindow : Window
                 break;
         }
 
-        (string slotVal, string modeLabel) = _activePage switch
-        {
-            "store"    => (_cfg.storeBackground, "商店/社区背景"),
-            "friends"  => (_cfg.friendsBackground, "好友列表背景"),
-            "chat"     => (!string.IsNullOrWhiteSpace(_cfg.chatBackground) ? _cfg.chatBackground : _cfg.friendsBackground, "聊天窗口背景"),
-            "login"    => (_cfg.loginBackground, "登录界面背景"),
-            "settings" => (_cfg.settingsBackground, "设置弹窗背景"),
-            "overlay"  => (_cfg.overlayBackground, "覆盖层背景"),
-            _          => (_cfg.mainBackground, "主界面背景")
-        };
-        bool inherited = _activePage != "main" && string.IsNullOrWhiteSpace(slotVal);
-        string bgSetting = inherited ? _cfg.mainBackground : slotVal;
-
-        string fullPath = PackExporter.ResolveMedia(_themeRootDir, _activePackDir, bgSetting);
-        string inheritNote = inherited ? "（跟随主背景）" : "";
-        string ext = string.IsNullOrEmpty(fullPath) ? "" : Path.GetExtension(fullPath).ToLowerInvariant();
-        bool isVideo = PackExporter.VideoExts.Contains(ext);
-
         if (isVideo && !string.IsNullOrEmpty(fullPath))
         {
+            _cachedBgBitmap = null;
             PreviewBgImage.Source = null;
             PreviewBgImage.Visibility = Visibility.Collapsed;
             DefaultVectorBg.Visibility = Visibility.Collapsed;
@@ -458,13 +494,27 @@ public partial class MainWindow : Window
                     DefaultVectorBg.Visibility = Visibility.Visible;
                 }
             }
-            var fi = new FileInfo(fullPath);
-            double mb = fi.Length / (1024.0 * 1024.0);
-            TxtBgInfo.Text = $"{modeLabel}：[动态视频] {bgSetting} ({mb:F1} MB){inheritNote}";
+            if (!string.Equals(_cachedBgPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _cachedBgPath = fullPath;
+                _cachedBgWriteTicks = 0;
+                try
+                {
+                    var fi = new FileInfo(fullPath);
+                    double mb = fi.Length / (1024.0 * 1024.0);
+                    _cachedBgMeta = $"({mb:F1} MB)";
+                }
+                catch { _cachedBgMeta = ""; }
+            }
+            TxtBgInfo.Text = $"{modeLabel}：[动态视频] {bgSetting} {_cachedBgMeta}{inheritNote}";
         }
         else if (string.IsNullOrWhiteSpace(bgSetting) || fullPath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
         {
             StopPreviewVideo();
+            _cachedBgPath = "";
+            _cachedBgWriteTicks = 0;
+            _cachedBgBitmap = null;
+            _cachedBgMeta = "";
             PreviewBgImage.Source = null;
             PreviewBgImage.Visibility = Visibility.Collapsed;
             DefaultVectorBg.Visibility = Visibility.Visible;
@@ -477,22 +527,39 @@ public partial class MainWindow : Window
             StopPreviewVideo();
             try
             {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-                bmp.UriSource = new Uri(fullPath, UriKind.Absolute);
-                bmp.EndInit();
-                bmp.Freeze();
+                long ticks = File.GetLastWriteTimeUtc(fullPath).Ticks;
+                if (_cachedBgBitmap == null ||
+                    !string.Equals(_cachedBgPath, fullPath, StringComparison.OrdinalIgnoreCase) ||
+                    _cachedBgWriteTicks != ticks)
+                {
+                    var fi = new FileInfo(fullPath);
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                    if (fi.Length > 1024 * 1024) bmp.DecodePixelWidth = 1280;
+                    bmp.UriSource = new Uri(fullPath, UriKind.Absolute);
+                    bmp.EndInit();
+                    bmp.Freeze();
 
-                PreviewBgImage.Source = bmp;
+                    _cachedBgPath = fullPath;
+                    _cachedBgWriteTicks = ticks;
+                    _cachedBgBitmap = bmp;
+                    _cachedBgMeta = $"({bmp.PixelWidth}×{bmp.PixelHeight})";
+                }
+
+                PreviewBgImage.Source = _cachedBgBitmap;
                 PreviewBgImage.Visibility = Visibility.Visible;
                 DefaultVectorBg.Visibility = Visibility.Collapsed;
                 string animTag = (ext == ".gif" || ext == ".webp") ? "[动态图] " : "";
-                TxtBgInfo.Text = $"{modeLabel}：{animTag}{bgSetting} ({bmp.PixelWidth}×{bmp.PixelHeight}){inheritNote}";
+                TxtBgInfo.Text = $"{modeLabel}：{animTag}{bgSetting} {_cachedBgMeta}{inheritNote}";
             }
             catch
             {
+                _cachedBgPath = "";
+                _cachedBgWriteTicks = 0;
+                _cachedBgBitmap = null;
+                _cachedBgMeta = "";
                 PreviewBgImage.Source = null;
                 PreviewBgImage.Visibility = Visibility.Collapsed;
                 DefaultVectorBg.Visibility = Visibility.Visible;
@@ -502,6 +569,10 @@ public partial class MainWindow : Window
         else
         {
             StopPreviewVideo();
+            _cachedBgPath = "";
+            _cachedBgWriteTicks = 0;
+            _cachedBgBitmap = null;
+            _cachedBgMeta = "";
             PreviewBgImage.Source = null;
             PreviewBgImage.Visibility = Visibility.Collapsed;
             DefaultVectorBg.Visibility = Visibility.Visible;
@@ -578,22 +649,39 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ImportWallpaperFile(string sourcePath)
+    private async Task ImportWallpaperFileAsync(string sourcePath)
     {
-        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath)) return;
+        if (_importingMedia || string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath)) return;
 
         if (!PackExporter.IsMedia(sourcePath))
         {
             TxtStatus.Text = "请选择支持的图片或视频文件。";
             return;
         }
+        _importingMedia = true;
+        WallpaperControls.IsEnabled = false;
+        TxtStatus.Text = "正在导入壁纸/视频…";
         string fileName;
-        try { fileName = PackWorkspace.ImportMedia(sourcePath, Path.Combine(_activePackDir, "backgrounds")); }
+        string targetDir = Path.Combine(_activePackDir, "backgrounds");
+        try
+        {
+            fileName = await Task.Run(() => PackWorkspace.ImportMedia(sourcePath, targetDir));
+        }
         catch (Exception ex)
         {
             TxtStatus.Text = $"导入失败：{ex.Message}";
             return;
         }
+        finally
+        {
+            _importingMedia = false;
+            WallpaperControls.IsEnabled = !_cfg.overridesOnly;
+        }
+
+        _cachedBgPath = "";
+        _cachedBgWriteTicks = 0;
+        _cachedBgBitmap = null;
+        _cachedBgMeta = "";
 
         switch (_activePage)
         {
@@ -809,7 +897,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { TxtStatus.Text = $"删除草稿失败：{ex.Message}"; }
     }
 
-    private void CreateDraft_Click(object sender, RoutedEventArgs e)
+    private async void CreateDraft_Click(object sender, RoutedEventArgs e)
     {
         if (_publishing || _sync != null) return;
         string name = DraftName.Text.Trim();
@@ -826,14 +914,24 @@ public partial class MainWindow : Window
             TxtStatus.Text = $"草稿「{name}」已存在。";
             return;
         }
+        bool clone = _cloneDraft;
+        bool originalOnly = NewDraftOriginal.IsChecked == true;
+        string srcDir = _activePackDir;
+        IsEnabled = false;
+        if (clone) TxtStatus.Text = "正在复制草稿与媒体文件…";
         try
         {
-            if (_cloneDraft) PackWorkspace.CopyPack(_themeRootDir, _activePackDir, dir);
-            else PackWorkspace.Create(dir, new() { overridesOnly = NewDraftOriginal.IsChecked == true });
+            if (clone) await Task.Run(() => PackWorkspace.CopyPack(_themeRootDir, srcDir, dir));
+            else PackWorkspace.Create(dir, new() { overridesOnly = originalOnly });
             OpenDraft(name);
             RefreshPackComboBox(name);
         }
         catch (Exception ex) { TxtStatus.Text = $"创建失败：{ex.Message}"; }
+        finally
+        {
+            IsEnabled = true;
+            UpdateEditingControls();
+        }
     }
 
     private void BtnOpenPacksDir_Click(object sender, RoutedEventArgs e)
@@ -898,7 +996,7 @@ public partial class MainWindow : Window
         TxtLiveHint.Text = "该视频格式（如 WebM/VP9）将由 Steam 内核原生硬解循环播放";
     }
 
-    private void BtnChooseBg_Click(object sender, RoutedEventArgs e)
+    private async void BtnChooseBg_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
@@ -907,7 +1005,7 @@ public partial class MainWindow : Window
         };
         if (dlg.ShowDialog(this) == true)
         {
-            ImportWallpaperFile(dlg.FileName);
+            await ImportWallpaperFileAsync(dlg.FileName);
         }
     }
 
@@ -1048,7 +1146,7 @@ public partial class MainWindow : Window
             SwitchEditor(true);
             _effects?.AddFiles(files);
         }
-        else if (!_cfg.overridesOnly) ImportWallpaperFile(files[0]);
+        else if (!_cfg.overridesOnly) await ImportWallpaperFileAsync(files[0]);
     }
     private static MediaColor ParseColor(string hex, MediaColor fallback)
     {

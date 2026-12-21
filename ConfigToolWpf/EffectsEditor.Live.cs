@@ -15,15 +15,20 @@ public partial class EffectsEditor
     private SteamPage? _page;
     private bool _linkingPage;
     private string _pageNotice = "";
-    private bool _listing, _startingMock, _syncing, _restart;
+    private bool _listing, _refreshingWindows, _startingMock, _syncing, _restart;
     private bool IsLive => ViewMode.SelectedIndex == 0;
 
-    private void Editor_Loaded(object sender, RoutedEventArgs e)
+    private async void Editor_Loaded(object sender, RoutedEventArgs e)
     {
         if (_closed || _owner != null) return;
         _owner = Window.GetWindow(this);
         _owner.StateChanged += OwnerStateChanged;
-        ViewMode.SelectedIndex = SteamWindowMirror.ListWindows(_steamDir).Count > 0 ? 0 : 1;
+        string steamDir = _steamDir;
+        List<SteamWindowInfo> initial;
+        try { initial = await Task.Run(() => SteamWindowMirror.ListWindows(steamDir)); }
+        catch { initial = []; }
+        if (_closed) return;
+        ViewMode.SelectedIndex = initial.Count > 0 ? 0 : 1;
     }
 
     private void OwnerStateChanged(object? sender, EventArgs e) => UpdatePreviewMode();
@@ -121,12 +126,15 @@ public partial class EffectsEditor
         RefreshWindows(requestOpen: true);
     }
 
-    private void RefreshWindows(bool requestOpen = false)
+    private async void RefreshWindows(bool requestOpen = false)
     {
-        if (!IsLive || _closed || !_windowTimer.IsEnabled) return;
+        if (!IsLive || _closed || !_windowTimer.IsEnabled || _refreshingWindows) return;
+        _refreshingWindows = true;
         try
         {
-            var found = SteamWindowMirror.ListWindows(_steamDir);
+            string steamDir = _steamDir;
+            var found = await Task.Run(() => SteamWindowMirror.ListWindows(steamDir));
+            if (!IsLive || _closed || !_windowTimer.IsEnabled) return;
             IntPtr previous = Sources.SelectedItem is ComboBoxItem { Tag: IntPtr handle } ? handle : IntPtr.Zero;
             // A shortcut may change while the list of HWNDs stays exactly the same.
             var selected = SteamWindowInfo.Choose(found, previous, _target);
@@ -157,6 +165,10 @@ public partial class EffectsEditor
         catch (Exception ex)
         {
             Unavailable(ex.Message);
+        }
+        finally
+        {
+            _refreshingWindows = false;
         }
     }
 

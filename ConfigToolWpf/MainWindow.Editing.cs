@@ -102,8 +102,11 @@ public partial class MainWindow
         {
             if (_prefs.lastPage == "effects") SwitchEditor(true);
             else if (_prefs.lastPage == "install") BtnNavInstall_Click(this, new RoutedEventArgs());
-            if (ChkUseLiveCapture.IsChecked == true) await RefreshLiveSteamPreviewAsync(allowAutoOpen: false);
+            var liveTask = ChkUseLiveCapture.IsChecked == true
+                ? RefreshLiveSteamPreviewAsync(allowAutoOpen: false)
+                : Task.CompletedTask;
             if (_prefs.autoSync && _sync == null && !_publishing) await StartImport(true, resume: true);
+            await liveTask;
         }
         catch (Exception ex)
         {
@@ -200,7 +203,7 @@ public partial class MainWindow
         string dir = Path.Combine(_activePackDir, "effects");
         if (Directory.Exists(dir)) paths.AddRange(Directory.EnumerateFiles(dir)
             .Where(file => Path.GetExtension(file).ToLowerInvariant() is ".css" or ".js").Order());
-        foreach (string setting in new[] { _cfg.mainBackground, _cfg.friendsBackground, _cfg.chatBackground,
+        foreach (string setting in new[] { _cfg.mainBackground, _cfg.storeBackground, _cfg.friendsBackground, _cfg.chatBackground,
                      _cfg.loginBackground, _cfg.settingsBackground, _cfg.overlayBackground })
         {
             string path = PackExporter.ResolveMedia(_themeRootDir, _activePackDir, setting);
@@ -230,7 +233,7 @@ public partial class MainWindow
                 _previewState = state;
                 _effects.SetPreviewHtml(EffectTemplate());
             }
-            if (_sync != null && SyncState(state) != _syncedState)
+            if (_sync != null && (DateTime.UtcNow - _lastEditUtc).TotalMilliseconds >= 650 && SyncState(state) != _syncedState)
                 await PublishDraft(_sync);
         }
         catch (Exception ex) { StopWithError(ex); }

@@ -535,7 +535,23 @@ class Exports
             "Appearance navigation must return to the appearance page");
         var list = (ComboBox)editor.FindName("CmbPack");
         Check(list.Items.Count == 4 && (string)list.SelectedItem == primary, "Draft list");
+        // Verify repeated slider updates toggle blur layers cleanly and never throw.
+        var mainBlurBg = (UIElement)editor.FindName("MiniMainBlurBg");
+        var friendsBlurBg = (UIElement)editor.FindName("MiniFriendsBlurBg");
+        var mainBlur = (Slider)editor.FindName("SldMainBlur");
+        mainBlur.Value = 0;
+        Check(mainBlurBg.Visibility == Visibility.Collapsed && friendsBlurBg.Visibility == Visibility.Collapsed,
+            "Zero blur radius and hidden panels must collapse VisualBrush blur layers");
+        mainBlur.Value = 12;
+        Check(mainBlurBg.Visibility == Visibility.Visible && friendsBlurBg.Visibility == Visibility.Collapsed,
+            "Active panel blur layer should show when radius > 0 while hidden panels stay collapsed");
         ((Slider)editor.FindName("SldGlobalDark")).Value = 47;
+        // Switching to a video draft must collapse all VisualBrush blur layers over MediaElement.
+        list.SelectedItem = second;
+        Check(mainBlurBg.Visibility == Visibility.Collapsed &&
+            ((UIElement)editor.FindName("MiniSidebarBlurBg")).Visibility == Visibility.Collapsed &&
+            ((UIElement)editor.FindName("LiveRealBlurBg")).Visibility == Visibility.Collapsed,
+            "Video background must collapse all VisualBrush blur layers");
         list.SelectedItem = "Cyber-Blue";
         Check(PackExporter.ReadConfig(Path.Combine(root, "packs", primary)).globalDarkness == 47, "Save before switching");
         var dialog = new ExportWindow(list.Items.Cast<string>(), primary);

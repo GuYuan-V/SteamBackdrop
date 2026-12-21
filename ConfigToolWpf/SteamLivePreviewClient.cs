@@ -484,7 +484,7 @@ public static class SteamLivePreviewClient
     private static async Task<BitmapImage?> TryCapturePngAsync(string wsUrl, bool transparentBg)
     {
         using var ws = new ClientWebSocket();
-        using var cts = new CancellationTokenSource(2200);
+        using var cts = new CancellationTokenSource(4000);
         bool hidBg = false;
         try
         {
@@ -498,7 +498,7 @@ public static class SteamLivePreviewClient
                 hidBg = true;
             }
 
-            using var capCts = new CancellationTokenSource(1800);
+            using var capCts = new CancellationTokenSource(3200);
             var capDoc = await SendAndWaitAsync(ws, 3, "Page.captureScreenshot",
                 new { format = "png" }, capCts.Token);
 
