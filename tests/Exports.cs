@@ -658,19 +658,55 @@ class Exports
         Check(Directory.GetFiles(Path.Combine(mergeTarget, "steamui", "steam_mh_static", "media"), "live-*.svg").Length >= 1,
             "Installer must copy referenced media into Steam");
 
+        // 方案 A (version.dll present): both SteamImport and PackInstaller must leave steamui\index.html untouched.
+        string dllSteam = Path.Combine(temp, "DllModeSteam");
+        Directory.CreateDirectory(Path.Combine(dllSteam, "steamui"));
+        File.WriteAllText(Path.Combine(dllSteam, "steamui", "index.html"), template);
+        File.WriteAllText(Path.Combine(dllSteam, "version.dll"), "DLL-stub");
+        new SteamImport(dllSteam, root, primary, installEntry: false).Publish(new ThemeConfigData());
+        Check(File.ReadAllText(Path.Combine(dllSteam, "steamui", "index.html")) == template &&
+            !ModePatchManager.HasEntry(dllSteam),
+            "SteamImport in 方案 A must not modify steamui\\index.html");
+        PackInstaller.InstallFromFolder(withInstaller, dllSteam, Path.Combine(temp, "DllBackups"), patchIndex: false);
+        Check(File.ReadAllText(Path.Combine(dllSteam, "steamui", "index.html")) == template &&
+            !ModePatchManager.HasEntry(dllSteam),
+            "PackInstaller in 方案 A must not modify steamui\\index.html");
+
+        // Full 0-DLL -> DLL -> 0-DLL round-trip + stale bootstrap.js upgrade.
+        string staleBootPath = Path.Combine(withInstaller, "steamui", "steam_mh_static", "bootstrap.js");
+        string targetBootPath = Path.Combine(mergeTarget, "steamui", "steam_mh_static", "bootstrap.js");
+        string savedGoodBoot = File.ReadAllText(staleBootPath);
+        File.WriteAllText(staleBootPath, "// old bootstrap without store payload");
+        File.WriteAllText(targetBootPath, "// old installed bootstrap");
+        var upgradedBoot = PackInstaller.InstallFromFolder(withInstaller, mergeTarget, Path.Combine(temp, "MergeBackups"));
+        Check(upgradedBoot.LoaderChanged && File.ReadAllText(targetBootPath).Contains("__steamMhStorePayload"),
+            "PackInstaller must always install its built-in latest bootstrap.js");
+        File.WriteAllText(staleBootPath, savedGoodBoot);
+
         string modeBackups = Path.Combine(temp, "ModeBackups");
-        var enableA = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: true,
-            ModePatchManager.FindBundledVersionDll(withInstaller));
+        string bundledDll = ModePatchManager.FindBundledVersionDll(withInstaller);
+        Check(ModePatchManager.HasEntry(mergeTarget), "mergeTarget must start in 0-DLL mode with index.html entry");
+        Check(ModePatchManager.NeedsDllUpdate(mergeTarget, enableDll: true, bundledDllPath: bundledDll),
+            "NeedsDllUpdate must be true before enabling 方案 A");
+        var enableA = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: true, bundledDll);
         Check(enableA.Changed && enableA.NeedsRestart && File.Exists(Path.Combine(mergeTarget, "version.dll")),
             "ApplyRunMode must enable 方案 A by copying loader\\version.dll");
-        var repeatA = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: true,
-            ModePatchManager.FindBundledVersionDll(withInstaller));
+        Check(!ModePatchManager.HasEntry(mergeTarget) &&
+            Directory.GetFiles(Path.Combine(modeBackups, "backups"), "index.html-*.bak").Length >= 1,
+            "Switching 0-DLL -> 方案 A must back up and strip STEAM-MH-STATIC entry from index.html");
+        Check(!ModePatchManager.NeedsDllUpdate(mergeTarget, enableDll: true, bundledDllPath: bundledDll),
+            "NeedsDllUpdate must be false when identical version.dll is installed and index.html is clean");
+        var repeatA = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: true, bundledDll);
         Check(!repeatA.Changed && !repeatA.NeedsRestart,
             "Re-applying identical 方案 A version.dll should be a no-op");
+        Check(ModePatchManager.NeedsDllUpdate(mergeTarget, enableDll: false),
+            "NeedsDllUpdate must be true when switching from 方案 A to 方案 B");
         var switchB = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: false);
         Check(switchB.Changed && switchB.NeedsRestart && !File.Exists(Path.Combine(mergeTarget, "version.dll")) &&
+            ModePatchManager.HasEntry(mergeTarget) &&
+            !ModePatchManager.NeedsDllUpdate(mergeTarget, enableDll: false) &&
             Directory.GetFiles(Path.Combine(modeBackups, "backups"), "version.dll-*.bak").Length == 1,
-            "Switching to 方案 B must back up and remove version.dll");
+            "Switching to 方案 B must back up/remove version.dll and restore index.html entry");
 
         // Offline tests for online updater parsing and SHA-256 verification.
         Check(AppUpdater.ParseVersion("v0.2.1") == new Version(0, 2, 1), "Parse v-prefixed version");

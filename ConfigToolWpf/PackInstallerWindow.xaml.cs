@@ -74,7 +74,7 @@ public partial class PackInstallerWindow : Window
             string warn = (!steamHasDll && !hasDll)
                 ? "\n注意：未检测到内置或目录中的 version.dll，请放入 loader\\version.dll 或改选方案 B。"
                 : "";
-            TxtModeDesc.Text = $"{state}  ·  随 Steam 启动与退出、零多余后台软件，可同时美化 store.steampowered.com 与 steamcommunity.com。{warn}";
+            TxtModeDesc.Text = $"{state}  ·  无需专用快捷方式、不修改 Steam 原版 index.html，直接从官方 Steam 启动，更新校验不失效，同时支持商店与社区网页。{warn}";
         }
         else
         {
@@ -85,6 +85,7 @@ public partial class PackInstallerWindow : Window
     private void CmbRunMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing) return;
+        ChkShortcut.IsChecked = SelectedRunModeTag() != "dll";
         UpdateModeDesc();
     }
 
@@ -99,6 +100,7 @@ public partial class PackInstallerWindow : Window
             _isInitializing = true;
             bool preferDll = steamHasDll || ModePatchManager.HasAvailableVersionDll(_packageDir);
             CmbRunMode.SelectedIndex = preferDll ? 0 : 1;
+            ChkShortcut.IsChecked = !preferDll;
             _isInitializing = prev;
             _modeInitialized = true;
         }
@@ -117,9 +119,14 @@ public partial class PackInstallerWindow : Window
         try
         {
             var info = SteamUninstall.Inspect(_steamDir);
-            TxtSteamState.Text = info.Installed
-                ? $"已安装入口  ·  当前主题：{string.Join("、", info.Names)}"
-                : "尚未安装美化入口，导入时将自动备份并添加加载标签。";
+            if (steamHasDll && info.Names.Length > 0)
+                TxtSteamState.Text = $"已启用方案 A（version.dll）  ·  当前主题：{string.Join("、", info.Names)}";
+            else if (info.Installed)
+                TxtSteamState.Text = $"已安装入口  ·  当前主题：{string.Join("、", info.Names)}";
+            else if (SelectedRunModeTag() == "dll")
+                TxtSteamState.Text = "尚未安装美化包，方案 A 将写入 version.dll 与静态资源，不修改 index.html。";
+            else
+                TxtSteamState.Text = "尚未安装美化入口，导入时将自动备份并添加加载标签。";
         }
         catch (Exception ex)
         {
@@ -160,32 +167,47 @@ public partial class PackInstallerWindow : Window
             return;
         }
 
+        bool steamRunning = ModePatchManager.IsSteamRunning(_steamDir);
+        bool willChangeDll = ModePatchManager.NeedsDllUpdate(_steamDir, enableDll, _packageDir);
+        bool restartSteam = steamRunning && willChangeDll;
+        string restartNote = restartSteam
+            ? "\n检测到 Steam 正在运行，确认后将自动关闭 Steam、更新模式并重新启动 Steam（若正在游戏中请先保存进度或点「否」）。"
+            : "";
+
         string modeSummary = enableDll
             ? "方案 A：version.dll 模式（完整，含社区与商店）"
             : "方案 B：零 DLL 补丁模式（仅客户端与下拉菜单）";
-        bool installEntry = !ModePatchManager.HasEntry(_steamDir);
-        string entryNote = installEntry
-            ? @"当前未安装美化入口，将备份并修改 steamui\index.html 添加加载标签。"
-            : @"已有美化入口，仅更新 steamui\steam_mh_static，不改动 Steam 原文件。";
+        bool installEntry = !enableDll && !ModePatchManager.HasEntry(_steamDir);
+        string entryNote = enableDll
+            ? (ModePatchManager.HasEntry(_steamDir)
+                ? @"检测到先前 0-DLL 安装的 index.html 入口，切换到方案 A 将自动备份并清理旧入口，改为通过 version.dll 加载。"
+                : @"方案 A（version.dll 模式）不修改 Steam 原版 index.html，无需专用快捷方式，直接从官方 Steam 启动即可。")
+            : installEntry
+                ? @"当前未安装美化入口，将备份并修改 steamui\index.html 添加加载标签。"
+                : @"已有美化入口，仅更新 steamui\steam_mh_static，不改动 Steam 原文件。";
         if (System.Windows.MessageBox.Show(this,
             $"将以下美化包导入 {_steamDir}：\n{string.Join("、", _summary.PackNames)}\n\n" +
             $"安装模式：{modeSummary}\n" +
-            "同名主题更新，其他已安装主题全部保留。\n" + entryNote + "\n\n继续吗？",
+            "同名主题更新，其他已安装主题全部保留。\n" + entryNote + restartNote + "\n\n继续吗？",
             "一键导入 Steam", MessageBoxButton.YesNo,
             installEntry ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.Yes) != MessageBoxResult.Yes)
             return;
 
         BtnInstall.IsEnabled = BtnUninstall.IsEnabled = BtnShortcut.IsEnabled = CmbRunMode.IsEnabled = false;
-        TxtStatus.Text = "正在导入美化包…";
+        TxtStatus.Text = restartSteam ? "正在关闭 Steam…" : "正在导入美化包…";
         try
         {
-            var result = await Task.Run(() => PackInstaller.InstallFromFolder(_packageDir, _steamDir, _workspace));
+            if (restartSteam)
+                await ModePatchManager.ShutdownSteamAsync(_steamDir);
+
+            TxtStatus.Text = "正在导入美化包…";
+            var result = await Task.Run(() => PackInstaller.InstallFromFolder(_packageDir, _steamDir, _workspace, patchIndex: !enableDll));
             string modeNote;
             bool modeNeedsRestart = false;
             try
             {
                 var modeResult = await Task.Run(() =>
-                    ModePatchManager.ApplyRunMode(_steamDir, _workspace, enableDll, extraDir: _packageDir));
+                    ModePatchManager.ApplyRunMode(_steamDir, _workspace, enableDll, extraDir: _packageDir, throwOnOverwriteLock: restartSteam));
                 modeNote = modeResult.Note;
                 modeNeedsRestart = modeResult.NeedsRestart;
             }
@@ -206,9 +228,18 @@ public partial class PackInstallerWindow : Window
                 catch { shortcutMsg = "  ·  快捷方式创建失败（可手动点击按钮重试）"; }
             }
 
-            TxtStatus.Text = (result.LoaderChanged || modeNeedsRestart)
-                ? $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg}。请完全退出并重开一次 Steam 生效。"
-                : $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg}。Steam 正在运行时约 1 秒内热生效。";
+            if (restartSteam)
+            {
+                TxtStatus.Text = "正在重新启动 Steam…";
+                ModePatchManager.LaunchSteam(_steamDir, noVerifyFiles: !enableDll);
+                TxtStatus.Text = $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg} · 已自动重启 Steam。";
+            }
+            else
+            {
+                TxtStatus.Text = (result.LoaderChanged || modeNeedsRestart)
+                    ? $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg}。请完全退出并重开一次 Steam 生效。"
+                    : $"导入完成（{string.Join("、", result.InstalledNames)}） · {modeNote}{shortcutMsg}。Steam 正在运行时约 1 秒内热生效。";
+            }
             RefreshSteamState();
         }
         catch (Exception ex)

@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -148,13 +150,27 @@ public static class ModePatchManager
     {
         if (!string.IsNullOrEmpty(explicitPath) && File.Exists(explicitPath))
             return File.ReadAllBytes(explicitPath);
+        using (var stream = typeof(ModePatchManager).Assembly.GetManifestResourceStream(EmbeddedVersionDllResource))
+        {
+            if (stream != null)
+            {
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                return ms.ToArray();
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(extraDir))
+        {
+            string[] extraCandidates = [
+                Path.Combine(extraDir, "loader", "version.dll"),
+                Path.Combine(extraDir, "steam_mh", "loader", "version.dll")
+            ];
+            string? extraHit = extraCandidates.FirstOrDefault(File.Exists);
+            if (extraHit != null) return File.ReadAllBytes(extraHit);
+        }
         if (FindBundledVersionDll(extraDir) is string onDisk)
             return File.ReadAllBytes(onDisk);
-        using var stream = typeof(ModePatchManager).Assembly.GetManifestResourceStream(EmbeddedVersionDllResource);
-        if (stream == null) return null;
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        return ms.ToArray();
+        return null;
     }
 
     public static bool CopyBundledVersionDll(string destinationPath, string? extraDir = null, string? explicitPath = null)
@@ -173,42 +189,234 @@ public static class ModePatchManager
     }
 
     public static RunModeApplyResult ApplyRunMode(string steamDir, string backupRoot, bool enableDll,
-        string? bundledDllPath = null, string? extraDir = null)
+        string? bundledDllPath = null, string? extraDir = null, bool throwOnOverwriteLock = false)
     {
         string targetDll = Path.Combine(steamDir, "version.dll");
+        string indexPath = Path.Combine(steamDir, "steamui", "index.html");
+        string backupDir = Path.Combine(backupRoot, "backups");
         if (enableDll)
         {
+            bool changed = false;
+            bool needsRestart = false;
+            string note;
             byte[]? srcBytes = ReadBundledVersionDllBytes(extraDir, bundledDllPath);
             if (File.Exists(targetDll))
             {
                 if (srcBytes == null)
-                    return new RunModeApplyResult(false, false, "保留 Steam 现有 version.dll");
-                string srcHash = Convert.ToHexString(SHA256.HashData(srcBytes));
-                if (string.Equals(srcHash, FileSha256(targetDll), StringComparison.OrdinalIgnoreCase))
-                    return new RunModeApplyResult(false, false, "已启用方案 A（version.dll 已是最新）");
-                try
                 {
-                    File.WriteAllBytes(targetDll, srcBytes);
-                    return new RunModeApplyResult(true, true, "已更新方案 A（version.dll）");
+                    note = "保留 Steam 现有 version.dll";
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                else
                 {
-                    return new RunModeApplyResult(false, true, "已保留现有 version.dll（Steam 运行中无法覆盖，退出后重试即可更新）");
+                    string srcHash = Convert.ToHexString(SHA256.HashData(srcBytes));
+                    if (string.Equals(srcHash, FileSha256(targetDll), StringComparison.OrdinalIgnoreCase))
+                    {
+                        note = "已启用方案 A（version.dll 已是最新）";
+                    }
+                    else
+                    {
+                        try
+                        {
+                            File.WriteAllBytes(targetDll, srcBytes);
+                            changed = true;
+                            needsRestart = true;
+                            note = "已更新方案 A（version.dll）";
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            if (throwOnOverwriteLock) throw;
+                            needsRestart = true;
+                            note = "已保留现有 version.dll（Steam 运行中无法覆盖，退出后重试即可更新）";
+                        }
+                    }
                 }
             }
-            if (srcBytes == null)
-                throw new FileNotFoundException(@"未找到自带的 version.dll（请确保导出目录包含 loader\version.dll，或改选方案 B）。");
-            File.WriteAllBytes(targetDll, srcBytes);
-            return new RunModeApplyResult(true, true, "已启用方案 A（version.dll）");
+            else
+            {
+                if (srcBytes == null)
+                    throw new FileNotFoundException(@"未找到自带的 version.dll（请确保导出目录包含 loader\version.dll，或改选方案 B）。");
+                File.WriteAllBytes(targetDll, srcBytes);
+                changed = true;
+                needsRestart = true;
+                note = "已启用方案 A（version.dll）";
+            }
+
+            if (HasEntry(steamDir))
+            {
+                Directory.CreateDirectory(backupDir);
+                File.Copy(indexPath, Path.Combine(backupDir, $"index.html-{DateTime.Now:yyyyMMdd-HHmmss}.bak"), overwrite: true);
+                string stripped = StripEntry(File.ReadAllText(indexPath));
+                EffectFiles.AtomicWrite(indexPath, stripped);
+                changed = true;
+                needsRestart = true;
+                note += "（已清理原 0-DLL 的 index.html 入口）";
+            }
+            return new RunModeApplyResult(changed, needsRestart, note);
         }
 
-        if (!File.Exists(targetDll))
-            return new RunModeApplyResult(false, false, "已保持方案 B（零 DLL）");
+        bool bChanged = false;
+        bool bNeedsRestart = false;
+        var bNotes = new List<string>();
+        if (File.Exists(targetDll))
+        {
+            Directory.CreateDirectory(backupDir);
+            File.Copy(targetDll, Path.Combine(backupDir, $"version.dll-{DateTime.Now:yyyyMMdd-HHmmss}.bak"), overwrite: true);
+            File.Delete(targetDll);
+            bChanged = true;
+            bNeedsRestart = true;
+            bNotes.Add("已切换为方案 B（已备份并移除 version.dll）");
+        }
+        else
+        {
+            bNotes.Add("已保持方案 B（零 DLL）");
+        }
 
-        string backupDir = Path.Combine(backupRoot, "backups");
-        Directory.CreateDirectory(backupDir);
-        File.Copy(targetDll, Path.Combine(backupDir, $"version.dll-{DateTime.Now:yyyyMMdd-HHmmss}.bak"), overwrite: true);
-        File.Delete(targetDll);
-        return new RunModeApplyResult(true, true, "已切换为方案 B（已备份并移除 version.dll）");
+        string staticBundle = Path.Combine(steamDir, "steamui", "steam_mh_static", "bundle.json");
+        if (File.Exists(staticBundle) && File.Exists(indexPath) && !HasEntry(steamDir))
+        {
+            try
+            {
+                var (patchedHtml, _) = ReadTemplate(steamDir, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(backupDir);
+                File.Copy(indexPath, Path.Combine(backupDir, $"index.html-{DateTime.Now:yyyyMMdd-HHmmss}.bak"), overwrite: true);
+                EffectFiles.AtomicWrite(indexPath, patchedHtml);
+                bChanged = true;
+                bNeedsRestart = true;
+                bNotes.Add("已恢复 0-DLL 的 index.html 入口");
+            }
+            catch (InvalidDataException)
+            {
+                bNotes.Add("index.html 模板不兼容，请手动重新导入");
+            }
+        }
+        return new RunModeApplyResult(bChanged, bNeedsRestart, string.Join("，", bNotes));
+    }
+
+    public static bool NeedsDllUpdate(string steamDir, bool enableDll, string? extraDir = null, string? bundledDllPath = null)
+    {
+        string targetDll = Path.Combine(steamDir, "version.dll");
+        bool exists = File.Exists(targetDll);
+        if (!enableDll)
+        {
+            if (exists) return true;
+            string staticBundle = Path.Combine(steamDir, "steamui", "steam_mh_static", "bundle.json");
+            return File.Exists(staticBundle) && !HasEntry(steamDir);
+        }
+        if (!exists || HasEntry(steamDir)) return true;
+        byte[]? srcBytes = ReadBundledVersionDllBytes(extraDir, bundledDllPath);
+        if (srcBytes == null) return false;
+        string srcHash = Convert.ToHexString(SHA256.HashData(srcBytes));
+        return !string.Equals(srcHash, FileSha256(targetDll), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static List<Process> FindSteamProcesses(string steamDir, bool includeWebHelper)
+    {
+        var matches = new List<Process>();
+        if (string.IsNullOrWhiteSpace(steamDir) || !Path.IsPathFullyQualified(steamDir)) return matches;
+        string prefix = Path.GetFullPath(steamDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string[] names = includeWebHelper ? ["steam", "steamwebhelper"] : ["steam"];
+        foreach (string procName in names)
+        {
+            foreach (var proc in Process.GetProcessesByName(procName))
+            {
+                bool keep = false;
+                try
+                {
+                    string? path = proc.MainModule?.FileName;
+                    if (!string.IsNullOrEmpty(path) &&
+                        Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matches.Add(proc);
+                        keep = true;
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
+                finally
+                {
+                    if (!keep) proc.Dispose();
+                }
+            }
+        }
+        return matches;
+    }
+
+    public static bool IsSteamRunning(string steamDir)
+    {
+        var procs = FindSteamProcesses(steamDir, includeWebHelper: true);
+        try { return procs.Count > 0; }
+        finally { foreach (var p in procs) p.Dispose(); }
+    }
+
+    public static async Task<bool> ShutdownSteamAsync(string steamDir, int timeoutMs = 10000)
+    {
+        var initial = FindSteamProcesses(steamDir, includeWebHelper: true);
+        bool anyRunning = initial.Count > 0;
+        foreach (var p in initial) p.Dispose();
+        if (!anyRunning) return true;
+
+        string steamExe = Path.Combine(steamDir, "steam.exe");
+        if (File.Exists(steamExe))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(steamExe, "-shutdown")
+                {
+                    WorkingDirectory = steamDir,
+                    UseShellExecute = false
+                });
+            }
+            catch { }
+        }
+
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            var alive = FindSteamProcesses(steamDir, includeWebHelper: true);
+            bool still = alive.Count > 0;
+            foreach (var p in alive) p.Dispose();
+            if (!still)
+            {
+                await Task.Delay(400).ConfigureAwait(false);
+                return true;
+            }
+            await Task.Delay(250).ConfigureAwait(false);
+        }
+
+        // Graceful shutdown timed out: terminate only processes inside the target Steam directory.
+        var remaining = FindSteamProcesses(steamDir, includeWebHelper: true);
+        try
+        {
+            foreach (var p in remaining)
+            {
+                try { p.Kill(entireProcessTree: true); } catch { }
+            }
+        }
+        finally
+        {
+            foreach (var p in remaining) p.Dispose();
+        }
+
+        var killDeadline = DateTime.UtcNow.AddMilliseconds(2500);
+        while (DateTime.UtcNow < killDeadline)
+        {
+            var alive = FindSteamProcesses(steamDir, includeWebHelper: true);
+            bool still = alive.Count > 0;
+            foreach (var p in alive) p.Dispose();
+            if (!still) break;
+            await Task.Delay(200).ConfigureAwait(false);
+        }
+        await Task.Delay(400).ConfigureAwait(false);
+        return !IsSteamRunning(steamDir);
+    }
+
+    public static void LaunchSteam(string steamDir, bool noVerifyFiles)
+    {
+        string steamExe = Path.Combine(steamDir, "steam.exe");
+        if (!File.Exists(steamExe)) return;
+        Process.Start(new ProcessStartInfo(steamExe, noVerifyFiles ? "-noverifyfiles" : "")
+        {
+            WorkingDirectory = steamDir,
+            UseShellExecute = true
+        });
     }
 }

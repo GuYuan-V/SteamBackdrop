@@ -117,11 +117,11 @@ public static class PackExporter
               1. 双击本目录下的「美化包安装器.exe」。
               2. 确认目标 Steam 目录（若未自动识别，点「浏览…」选择包含 steam.exe 的目录）。
               3. 在「安装模式」中选择：
-                 - 方案 A：version.dll 模式（完整，含社区与商店）—— 随 Steam 启动与退出、零多余后台软件，可同时美化 store.steampowered.com 与 steamcommunity.com{(hasDll ? "（本包已内置 loader\\version.dll）" : "（需自备 loader\\version.dll）")}。
-                 - 方案 B：零 DLL 补丁模式（仅客户端与下拉菜单）—— 零 DLL 文件，商店/社区网页保持 Steam 原版深色。
-              4. 保持勾选「导入后自动创建桌面 Steam (美化版) 快捷方式（-noverifyfiles）」。
+                 - 方案 A：version.dll 模式（完整，含社区与商店）—— 随 Steam 启动与退出、零多余后台软件；无需修改 index.html、无需 -noverifyfiles 快捷方式，直接从官方 Steam 启动，更新校验不失效，同时美化 store.steampowered.com 与 steamcommunity.com{(hasDll ? "（本包已内置 loader\\version.dll）" : "（需自备 loader\\version.dll）")}。
+                 - 方案 B：零 DLL 补丁模式（仅客户端与下拉菜单）—— 零 DLL 文件，需使用 -noverifyfiles 快捷方式启动，商店/社区网页保持 Steam 原版深色。
+              4. 方案 B 建议勾选「导入后自动创建桌面 Steam (美化版) 快捷方式（-noverifyfiles）」；方案 A 无需勾选，直接用官方 Steam 启动即可。
               5. 点击「一键导入 Steam」—— 自动合并到现有美化清单，同名主题更新，其他已安装主题全部保留！
-              6. 首次安装、升级加载器或切换方案 A/B 后，完全退出并从桌面「Steam (美化版)」重开一次 Steam 即可生效。
+              6. 首次安装、升级加载器或切换方案 A/B 后，完全退出并重开一次 Steam 即可生效。
 
               """
             : "";

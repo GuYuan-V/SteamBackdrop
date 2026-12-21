@@ -240,12 +240,15 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
 
         std::wstring steamDir;
         if (steam_mh::IsCurrentHostSteamExe(steamDir)) {
-            std::wstring themeDir = steamDir + L"\\steam_mh";
-            DWORD attr = GetFileAttributesW(themeDir.c_str());
-            if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            std::wstring legacyThemeDir = steamDir + L"\\steam_mh";
+            DWORD attr = GetFileAttributesW(legacyThemeDir.c_str());
+            bool hasLegacyDir = (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) != 0);
+            std::wstring staticDir = steamDir + L"\\steamui\\steam_mh_static";
+            bool hasStaticBundle = steam_mh::FileExistsW(staticDir + L"\\bundle.json");
+            if (hasLegacyDir || hasStaticBundle) {
                 steam_mh::g_state.steamDir = steamDir;
-                steam_mh::g_state.themeDir = themeDir;
-                steam_mh::LogInit(themeDir + L"\\steam_mh.log");
+                steam_mh::g_state.themeDir = hasLegacyDir ? legacyThemeDir : staticDir;
+                steam_mh::LogInit(steam_mh::g_state.themeDir + L"\\steam_mh.log");
                 steam_mh::LogInfo("=== SteamBackdrop Proxy DLL Loaded (x64) ===");
                 steam_mh::InstallProcessHooks();
                 steam_mh::g_workerThread = CreateThread(

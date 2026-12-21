@@ -256,6 +256,108 @@ html.smh-enabled .DialogBody {
   border-color: #d8e1ec !important;
 }
 
+/* 好友列表：游戏中 / 在线 / 离开 / 离线状态文字与分组标题、顶底栏 */
+html.smh-enabled .friend.ingame,
+html.smh-enabled .labelHolder.ingame,
+html.smh-enabled .labelHolder.ingame > div:first-child,
+html.smh-enabled .labelHolder.ingame > div:first-child > div,
+html.smh-enabled .labelHolder.ingame .DiM-YEuAiRQ- {
+  color: #15803d !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .labelHolder.ingame > div:nth-child(2),
+html.smh-enabled .labelHolder.ingame > div:nth-child(2) > div {
+  color: #166534 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .FriendInGameIcon_NA {
+  background: #e2e8f0 !important;
+  color: #475569 !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 3px !important;
+}
+
+html.smh-enabled .friend.online,
+html.smh-enabled .labelHolder.online,
+html.smh-enabled .labelHolder.online > div:first-child,
+html.smh-enabled .labelHolder.online > div:first-child > div,
+html.smh-enabled .currentUserContainer.online .labelHolder.online > div:first-child > div {
+  color: #0369a1 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .labelHolder.online > div:nth-child(2),
+html.smh-enabled .labelHolder.online > div:nth-child(2) > div {
+  color: #0284c7 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .friend.awayOrSnooze .labelHolder > div:first-child,
+html.smh-enabled .friend.awayOrSnooze .labelHolder > div:first-child > div,
+html.smh-enabled .labelHolder.awayOrSnooze > div:first-child > div {
+  color: #2563a8 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .friend.awayOrSnooze .labelHolder > div:nth-child(2),
+html.smh-enabled .friend.awayOrSnooze .labelHolder > div:nth-child(2) > div,
+html.smh-enabled .labelHolder.awayOrSnooze > div:nth-child(2) > div {
+  color: #475569 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .friend.offline,
+html.smh-enabled .labelHolder.offline,
+html.smh-enabled .labelHolder.offline > div:first-child,
+html.smh-enabled .labelHolder.offline > div:first-child > div {
+  color: #475569 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .labelHolder.offline > div:nth-child(2),
+html.smh-enabled .labelHolder.offline > div:nth-child(2) > div {
+  color: #64748b !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .friendStatusHover:hover,
+html.smh-enabled .friend:hover {
+  background: rgba(9, 105, 218, 0.12) !important;
+  background-image: none !important;
+}
+
+html.smh-enabled .groupHeaderContainer,
+html.smh-enabled .groupName,
+html.smh-enabled .groupCount {
+  color: #334155 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .friendTab.socialListTab,
+html.smh-enabled .socialTabSearchContainer,
+html.smh-enabled .friendsListSectionTitle.chatSectionTitle {
+  background: #e6eef7 !important;
+  background-image: none !important;
+  border-color: #cbd5e1 !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled .friendTab.socialListTab .tabLabel,
+html.smh-enabled .friendsListSectionTitle.chatSectionTitle .groupChatSectionTitle,
+html.smh-enabled .friendsListSectionTitle.chatSectionTitle .voiceRoomDragBar {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .socialTabSearchContainer svg,
+html.smh-enabled .friendsListSectionTitle.chatSectionTitle svg,
+html.smh-enabled .friend .ContextMenuButton svg {
+  color: #334155 !important;
+  fill: currentColor;
+}
+
 html.smh-enabled .windowControlButton {
   color: #334155 !important;
   background: transparent !important;
@@ -672,6 +774,9 @@ html.smh-enabled.smh-store .community_home_title,
 html.smh-enabled.smh-store .community_home_subtitle,
 html.smh-enabled.smh-store .tab_item_name,
 html.smh-enabled.smh-store .home_title,
+html.smh-enabled.smh-store .home_section_title,
+html.smh-enabled.smh-store .home_page_content .home_section_title,
+html.smh-enabled.smh-store .sale_section_title,
 html.smh-enabled.smh-store .review_box .content,
 html.smh-enabled.smh-store .commentthread_comment_text,
 html.smh-enabled.smh-store .forum_topic_name,
@@ -686,12 +791,239 @@ html.smh-enabled.smh-store .game_area_purchase_game h1 {
   text-shadow: none !important;
 }
 
-html.smh-enabled.smh-store a:not(.btn_green_steamui):not(.btn_blue_steamui):not(.btnv6_green_white_innerfade):not(.btnv6_blue_hoverfade) {
+html.smh-enabled.smh-store .home_section_subtitle {
+  color: #475569 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store a:not(.btn_green_steamui):not(.btn_blue_steamui):not(.btn_green_white_innerfade):not(.btn_darkblue_white_innerfade):not(.btn_blue_white_innerfade):not(.btnv6_green_white_innerfade):not(.btnv6_blue_hoverfade):not(.btnv6_white_transparent):not(.home_gift_card_link):not(.subscribeBtn):not(.commentsTab),
+html.smh-enabled.smh-store a:not(.btn_green_steamui):not(.btn_blue_steamui):not(.btn_green_white_innerfade):not(.btn_darkblue_white_innerfade):not(.btn_blue_white_innerfade):not(.btnv6_green_white_innerfade):not(.btnv6_blue_hoverfade):not(.btnv6_white_transparent):not(.home_gift_card_link):not(.subscribeBtn):not(.commentsTab) > span:not(.btn_green_white_innerfade):not(.subscribeText) {
   color: #0969da !important;
 }
 
-html.smh-enabled.smh-store a:hover:not(.btn_green_steamui):not(.btn_blue_steamui):not(.btnv6_green_white_innerfade):not(.btnv6_blue_hoverfade) {
+html.smh-enabled.smh-store a:hover:not(.btn_green_steamui):not(.btn_blue_steamui):not(.btn_green_white_innerfade):not(.btn_darkblue_white_innerfade):not(.btn_blue_white_innerfade):not(.btnv6_green_white_innerfade):not(.btnv6_blue_hoverfade):not(.btnv6_white_transparent):not(.home_gift_card_link):not(.subscribeBtn):not(.commentsTab) {
   color: #054da7 !important;
+}
+
+/* 保留绿/蓝主按钮与礼物卡白字 */
+html.smh-enabled.smh-store .btn_green_white_innerfade,
+html.smh-enabled.smh-store .btn_green_white_innerfade span,
+html.smh-enabled.smh-store .btn_green_steamui,
+html.smh-enabled.smh-store .btn_green_steamui span,
+html.smh-enabled.smh-store .btnv6_green_white_innerfade,
+html.smh-enabled.smh-store .btnv6_green_white_innerfade span,
+html.smh-enabled.smh-store .btn_blue_steamui,
+html.smh-enabled.smh-store .btn_blue_steamui span,
+html.smh-enabled.smh-store .btn_darkblue_white_innerfade,
+html.smh-enabled.smh-store .btn_darkblue_white_innerfade span,
+html.smh-enabled.smh-store .btn_blue_white_innerfade,
+html.smh-enabled.smh-store .btn_blue_white_innerfade span,
+html.smh-enabled.smh-store .home_gift_card_text,
+html.smh-enabled.smh-store .home_gift_card_ctn a,
+html.smh-enabled.smh-store .home_gift_card_ctn a span,
+html.smh-enabled.smh-store .home_gift_card_link,
+html.smh-enabled.smh-store .home_gift_card_link span,
+html.smh-enabled.smh-store .subscribeBtn,
+html.smh-enabled.smh-store .subscribeBtn .subscribeText,
+html.smh-enabled.smh-store .commentsTab.active {
+  color: #ffffff !important;
+  text-shadow: none !important;
+}
+
+/* 商店特惠区与浅色卡片头部（如 1 折或更低） */
+html.smh-enabled.smh-store .ctn_background,
+html.smh-enabled.smh-store .sale_capsule_carousel,
+html.smh-enabled.smh-store .deep_discounts_ctn,
+html.smh-enabled.smh-store .home_ctn .home_section_header {
+  background: #edf3fb !important;
+  background-image: none !important;
+  border-color: #d6e0ec !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled.smh-store .btnv6_white_transparent,
+html.smh-enabled.smh-store .btnv6_white_transparent span {
+  background: #ffffff !important;
+  background-image: none !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .btnv6_white_transparent:hover,
+html.smh-enabled.smh-store .btnv6_white_transparent:hover span {
+  background: #e8f1fb !important;
+  border-color: #93b4dc !important;
+  color: #0969da !important;
+}
+
+/* 社区活动指南卡片、底部文字渐变遮罩与返回顶部按钮 */
+html.smh-enabled.smh-store .apphub_CardContentGuideTitle {
+  background: #f1f5fa !important;
+  background-image: none !important;
+  border: 1px solid #d6e0ec !important;
+  border-radius: 6px !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled.smh-store .apphub_CardContentType,
+html.smh-enabled.smh-store .apphub_CardContentGuideDesc {
+  color: #334155 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .apphub_CardContentAuthorBlock,
+html.smh-enabled.smh-store .apphub_CardMetaData,
+html.smh-enabled.smh-store .apphub_CardRatingSection,
+html.smh-enabled.smh-store .apphub_CardContentMoreLink {
+  background: #ffffff !important;
+  background-image: none !important;
+  color: #475569 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .apphub_CardContentMain::after,
+html.smh-enabled.smh-store .apphub_CardTextContent::after {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+html.smh-enabled.smh-store #BackToTop,
+html.smh-enabled.smh-store .apphub_BackToTop {
+  background: #ffffff !important;
+  background-image: none !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 6px !important;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12) !important;
+}
+
+html.smh-enabled.smh-store .apphub_BackToTop a,
+html.smh-enabled.smh-store .apphub_BackToTopButton,
+html.smh-enabled.smh-store .apphub_BackToTopButton.middle {
+  background: transparent !important;
+  background-image: none !important;
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .apphub_BackToTopButton.leftcap,
+html.smh-enabled.smh-store .apphub_BackToTopButton.rightcap {
+  display: none !important;
+}
+
+/* 创意工坊详情页：面板、渐变背景、描述、统计与合集条 */
+html.smh-enabled.smh-store .apphub_HeaderTop,
+html.smh-enabled.smh-store .apphub_HeaderBottomBG,
+html.smh-enabled.smh-store .apphub_WorkshopPiston {
+  background: #f3f6fb !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled.smh-store .detailBox,
+html.smh-enabled.smh-store .detailBox.plain,
+html.smh-enabled.smh-store .detailBox.altFooter,
+html.smh-enabled.smh-store .panel,
+html.smh-enabled.smh-store .panel.owner,
+html.smh-enabled.smh-store .workshop_item_header,
+html.smh-enabled.smh-store .rightDetailsBlock,
+html.smh-enabled.smh-store .workshopItemControlsCtn,
+html.smh-enabled.smh-store .workshopBrowsePaging,
+html.smh-enabled.smh-store .commentthread_area,
+html.smh-enabled.smh-store .commentthread_entry {
+  background: #ffffff !important;
+  background-image: none !important;
+  border: 1px solid #d6e0ec !important;
+  color: #182230 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+}
+
+html.smh-enabled.smh-store .parentCollection,
+html.smh-enabled.smh-store .collectionItem {
+  background: #eef4fb !important;
+  background-image: none !important;
+  border: 1px solid #c8d8ea !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled.smh-store .workshopItemDescription,
+html.smh-enabled.smh-store .workshopItemDescription *,
+html.smh-enabled.smh-store .workshopItemDetailsHeader,
+html.smh-enabled.smh-store .detailBox .title,
+html.smh-enabled.smh-store .panel .title,
+html.smh-enabled.smh-store .detailsStatNum,
+html.smh-enabled.smh-store .parentCollectionTitle,
+html.smh-enabled.smh-store .workshopItemAuthorName,
+html.smh-enabled.smh-store .workshopTagsTitle {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .panel label,
+html.smh-enabled.smh-store .rightSectionTopTitle,
+html.smh-enabled.smh-store .rightSectionHolder,
+html.smh-enabled.smh-store .detailsStatsContainerLeft,
+html.smh-enabled.smh-store .detailsStatsContainerRight,
+html.smh-enabled.smh-store .stats_table,
+html.smh-enabled.smh-store .stats_table td,
+html.smh-enabled.smh-store .collectionItemDetails,
+html.smh-enabled.smh-store .workshopTags,
+html.smh-enabled.smh-store .ownerControls,
+html.smh-enabled.smh-store .ownerControls span {
+  color: #475569 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .ownerControls a {
+  color: #0969da !important;
+}
+
+/* 创建者卡片 */
+html.smh-enabled.smh-store .friendBlock,
+html.smh-enabled.smh-store .friendBlock.persona,
+html.smh-enabled.smh-store .friendBlock.persona.online,
+html.smh-enabled.smh-store .friendBlock.persona.in-game,
+html.smh-enabled.smh-store .friendBlock.persona.offline {
+  background: #f1f6fc !important;
+  background-image: none !important;
+  border: 1px solid #cbd8e8 !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled.smh-store .friendBlock .friendSmallText {
+  color: #475569 !important;
+}
+
+html.smh-enabled.smh-store .friendBlock.online .friendSmallText {
+  color: #0284c7 !important;
+}
+
+html.smh-enabled.smh-store .friendBlock.in-game .friendSmallText {
+  color: #15803d !important;
+}
+
+/* 保留平铺图标的工坊操作按钮与未激活留言标签 */
+html.smh-enabled.smh-store .general_btn {
+  background-color: #eef3fa !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled.smh-store .general_btn:hover {
+  background-color: #dde9f8 !important;
+  border-color: #93b4dc !important;
+  color: #0969da !important;
+}
+
+html.smh-enabled.smh-store .commentsTab:not(.active) {
+  background: #eef3fa !important;
+  background-image: none !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+  text-shadow: none !important;
 }
 
 html.smh-enabled.smh-store .tab_item_details,
@@ -773,7 +1105,7 @@ html.smh-enabled.smh-store .gray_bevel {
 
 html.smh-enabled.smh-store .btn_grey_steamui,
 html.smh-enabled.smh-store .btnv6_blue_hoverfade,
-html.smh-enabled.smh-store .btn_medium,
+html.smh-enabled.smh-store .btn_medium:not(.btn_green_white_innerfade):not(.btn_green_steamui):not(.btnv6_green_white_innerfade):not(.btn_blue_steamui):not(.btn_darkblue_white_innerfade):not(.btn_blue_white_innerfade),
 html.smh-enabled.smh-store .apphub_OtherSiteInfo .btnv6_blue_hoverfade,
 html.smh-enabled.smh-store .btn_grey_white_innerfade,
 html.smh-enabled.smh-store .pagebtn {
@@ -786,19 +1118,31 @@ html.smh-enabled.smh-store .pagebtn {
 
 html.smh-enabled.smh-store .btn_grey_steamui:hover,
 html.smh-enabled.smh-store .btnv6_blue_hoverfade:hover,
-html.smh-enabled.smh-store .btn_medium:hover,
+html.smh-enabled.smh-store .btn_medium:not(.btn_green_white_innerfade):not(.btn_green_steamui):not(.btnv6_green_white_innerfade):not(.btn_blue_steamui):not(.btn_darkblue_white_innerfade):not(.btn_blue_white_innerfade):hover,
 html.smh-enabled.smh-store .pagebtn:hover {
   background: #e8f1fb !important;
   border-color: #93b4dc !important;
   color: #0969da !important;
 }
 
-/* 保留原价/现价清晰度 */
+/* 保留折扣绿标与原价/现价清晰度 */
+html.smh-enabled.smh-store .discount_block .discount_prices,
+html.smh-enabled.smh-store .discount_block_inline .discount_prices,
+html.smh-enabled.smh-store .discount_prices {
+  background: #e8f0fa !important;
+  border-radius: 0 2px 2px 0 !important;
+}
+
 html.smh-enabled.smh-store .discount_original_price {
   color: #64748b !important;
 }
 
-html.smh-enabled.smh-store .discount_final_price,
+html.smh-enabled.smh-store .discount_final_price {
+  background: transparent !important;
+  color: #0f172a !important;
+  font-weight: 600 !important;
+}
+
 html.smh-enabled.smh-store .game_purchase_price {
   background: #e8f0fa !important;
   color: #0f172a !important;

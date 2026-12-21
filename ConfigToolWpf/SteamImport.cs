@@ -20,7 +20,8 @@ public sealed class SteamImport(string steam, string workspace, string name, boo
         string ui = Path.Combine(steam, "steamui");
         string index = Path.Combine(ui, "index.html");
         string previousHtml = File.ReadAllText(index);
-        bool changeIndex = previousHtml == ModePatchManager.StripEntry(previousHtml);
+        bool dllMode = File.Exists(Path.Combine(steam, "version.dll"));
+        bool changeIndex = !dllMode && previousHtml == ModePatchManager.StripEntry(previousHtml);
         if (changeIndex && (!installEntry || lastRevision != null))
             throw new IOException("未找到美化入口。独立导入不会修改 Steam 原文件，请先安装入口或导出独立样式包。");
         var (html, version) = ModePatchManager.ReadTemplate(steam, rev);

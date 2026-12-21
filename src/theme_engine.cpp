@@ -727,6 +727,25 @@ void RunThemeWorkerLoop() {
                 }
 
                 if (!sharedWs.empty()) {
+                    // In 方案 A (version.dll mode), Steam's index.html may be completely unmodified
+                    // (or restored by a Steam update/verify). Load bootstrap.js via same-origin script tag.
+                    std::string bootState;
+                    if (CdpEvaluateString(port, sharedWs,
+                            "document.head ? ((window.__steamMhStaticBooted || document.getElementById('steam-mh-cdp-boot')) ? '1' : '0') : 'wait'",
+                            bootState) && bootState == "0") {
+                        const char* injectLoader =
+                            "(function(){"
+                            "if(window.__steamMhStaticBooted||document.getElementById('steam-mh-cdp-boot'))return;"
+                            "var s=document.createElement('script');"
+                            "s.id='steam-mh-cdp-boot';"
+                            "s.src='https://steamloopback.host/steam_mh_static/bootstrap.js?v='+Date.now();"
+                            "document.head.appendChild(s);"
+                            "})();";
+                        if (CdpEvaluateJs(port, sharedWs, injectLoader)) {
+                            LogInfo("[StaticBridge] Injected bootstrap.js loader into SharedJSContext via CDP");
+                        }
+                    }
+
                     std::string payloadJson;
                     if (CdpEvaluateString(port, sharedWs,
                             "window.__steamMhStorePayload ? JSON.stringify(window.__steamMhStorePayload) : ''",

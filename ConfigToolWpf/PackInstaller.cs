@@ -53,7 +53,7 @@ public static class PackInstaller
         return new PackageSummary(packageDir, defaultPack, names.ToArray());
     }
 
-    public static PackInstallResult InstallFromFolder(string packageDir, string steamDir, string backupRoot)
+    public static PackInstallResult InstallFromFolder(string packageDir, string steamDir, string backupRoot, bool patchIndex = true)
     {
         var summary = InspectPackage(packageDir);
         if (string.IsNullOrWhiteSpace(steamDir))
@@ -69,7 +69,7 @@ public static class PackInstaller
         string ui = Path.Combine(steamDir, "steamui");
         string index = Path.Combine(ui, "index.html");
         string previousHtml = File.ReadAllText(index);
-        bool changeIndex = previousHtml == ModePatchManager.StripEntry(previousHtml);
+        bool changeIndex = patchIndex && previousHtml == ModePatchManager.StripEntry(previousHtml);
         var (html, version) = ModePatchManager.ReadTemplate(steamDir, rev);
 
         string assets = Path.Combine(ui, "steam_mh_static");
@@ -177,10 +177,8 @@ public static class PackInstaller
         data["defaultPack"] = summary.DefaultPack;
         data["packs"] = merged;
 
-        string srcBootPath = Path.Combine(srcAssets, "bootstrap.js");
-        string srcRuntimePath = Path.Combine(srcAssets, "theme_runtime.js");
-        string loader = File.Exists(srcBootPath) ? File.ReadAllText(srcBootPath) : PackExporter.Bootstrap();
-        string adapter = File.Exists(srcRuntimePath) ? File.ReadAllText(srcRuntimePath) : PackExporter.Asset("theme_runtime.js");
+        string loader = PackExporter.Bootstrap();
+        string adapter = PackExporter.Asset("theme_runtime.js");
 
         bool changeBoot = !File.Exists(boot) || File.ReadAllText(boot) != loader;
         bool changeRuntime = !File.Exists(runtime) || File.ReadAllText(runtime) != adapter;
