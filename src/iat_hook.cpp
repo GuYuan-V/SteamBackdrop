@@ -273,6 +273,8 @@ BOOL WINAPI HookedCreateProcessA(
         lpProcessInformation);
 }
 
+static SRWLOCK g_iatLock = SRWLOCK_INIT;
+
 bool PatchIatEntry(HMODULE hMod, const char* funcName, void* replacement) {
     if (!hMod || !replacement) return false;
 
@@ -290,6 +292,7 @@ bool PatchIatEntry(HMODULE hMod, const char* funcName, void* replacement) {
     auto* desc = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + impDir.VirtualAddress);
     bool patched = false;
 
+    AcquireSRWLockExclusive(&g_iatLock);
     for (; desc->Name != 0; ++desc) {
         const char* dllName = reinterpret_cast<const char*>(base + desc->Name);
         if (!dllName) continue;
@@ -307,6 +310,10 @@ bool PatchIatEntry(HMODULE hMod, const char* funcName, void* replacement) {
             if (IMAGE_SNAP_BY_ORDINAL64(origThunk->u1.Ordinal)) continue;
             auto* byName = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + origThunk->u1.AddressOfData);
             if (strcmp(reinterpret_cast<const char*>(byName->Name), funcName) == 0) {
+                if (reinterpret_cast<void*>(iatThunk->u1.Function) == replacement) {
+                    patched = true;
+                    continue;
+                }
                 DWORD oldProt = 0;
                 if (VirtualProtect(&iatThunk->u1.Function, sizeof(ULONG_PTR), PAGE_READWRITE, &oldProt)) {
                     InterlockedExchangePointer(
@@ -318,6 +325,7 @@ bool PatchIatEntry(HMODULE hMod, const char* funcName, void* replacement) {
             }
         }
     }
+    ReleaseSRWLockExclusive(&g_iatLock);
     return patched;
 }
 

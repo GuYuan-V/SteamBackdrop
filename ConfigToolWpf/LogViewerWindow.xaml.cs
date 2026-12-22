@@ -146,15 +146,20 @@ public partial class LogViewerWindow : Window
         }
     }
 
+    private int _liveLogSeq;
+
     private async Task LoadLiveSteamJsAsync()
     {
+        int seq = ++_liveLogSeq;
         TxtLogPath.Text = "正在从运行中的 Steam SharedJSContext 读取实时日志…";
+        TxtLogContent.Text = "";
         TxtStatus.Text = "正在连接 Steam…";
         BtnRefresh.IsEnabled = false;
+        BtnClear.IsEnabled = false;
         try
         {
             string? text = await SteamLivePreviewClient.TryCollectRuntimeLogsAsync(_steamDir);
-            if (CurrentTag() != "steam_js") return;
+            if (seq != _liveLogSeq || CurrentTag() != "steam_js") return;
             if (string.IsNullOrWhiteSpace(text))
             {
                 TxtLogPath.Text = "Steam 调试端口未响应或未运行";
@@ -172,14 +177,18 @@ public partial class LogViewerWindow : Window
         }
         catch (Exception ex)
         {
-            if (CurrentTag() != "steam_js") return;
+            if (seq != _liveLogSeq || CurrentTag() != "steam_js") return;
             TxtLogPath.Text = "实时采集失败";
             TxtLogContent.Text = $"采集 Steam 实时 JS 日志失败：{ex.Message}";
             TxtStatus.Text = "采集失败。";
         }
         finally
         {
-            BtnRefresh.IsEnabled = true;
+            if (seq == _liveLogSeq)
+            {
+                BtnRefresh.IsEnabled = true;
+                BtnClear.IsEnabled = true;
+            }
         }
     }
 
@@ -211,9 +220,70 @@ public partial class LogViewerWindow : Window
         }
     }
 
+    private async void BtnClear_Click(object sender, RoutedEventArgs e)
+    {
+        string tag = CurrentTag();
+        string label = tag switch
+        {
+            "installer" => "安装器日志 (installer.log)",
+            "steam_disk" => "Steam 磁盘日志 (steam_mh.log)",
+            "steam_js" => "Steam 实时 JS 日志",
+            _ => "软件日志 (app.log)"
+        };
+        var confirm = System.Windows.MessageBox.Show(
+            this,
+            $"确定要清空「{label}」吗？\n此操作不可撤销。",
+            "清空日志",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        if (tag == "steam_js")
+        {
+            BtnClear.IsEnabled = false;
+            try
+            {
+                bool ok = await SteamLivePreviewClient.TryClearRuntimeLogsAsync(_steamDir);
+                await LoadLiveSteamJsAsync();
+                TxtStatus.Text = ok ? "已清空 Steam 实时 JS 日志。" : "未连接到运行中的 Steam，无法清空实时 JS 日志。";
+            }
+            catch (Exception ex)
+            {
+                TxtStatus.Text = $"清空实时 JS 日志失败：{ex.Message}";
+            }
+            finally
+            {
+                BtnClear.IsEnabled = true;
+            }
+            return;
+        }
+
+        try
+        {
+            if (tag == "steam_disk")
+            {
+                bool cleared = AppLogger.ClearSteamLog(_steamDir);
+                ApplyFileSource(tag);
+                TxtStatus.Text = cleared ? "已清空 Steam 磁盘日志。" : "暂无可清空的 Steam 磁盘日志。";
+            }
+            else
+            {
+                string fileName = tag == "installer" ? "installer.log" : "app.log";
+                bool cleared = AppLogger.ClearLogFile(_logDir, fileName);
+                ApplyFileSource(tag);
+                TxtStatus.Text = cleared ? $"已清空 {label}。" : "暂无可清空的日志文件。";
+            }
+        }
+        catch (Exception ex)
+        {
+            TxtStatus.Text = $"清空失败：{ex.Message}";
+        }
+    }
+
     private void BtnOpenDir_Click(object sender, RoutedEventArgs e)
     {
-        if (CurrentTag() == "steam_disk")
+        string tag = CurrentTag();
+        if (tag == "steam_disk")
         {
             string steamLog = AppLogger.FindSteamLogPath(_steamDir);
             if (!string.IsNullOrEmpty(steamLog))
@@ -221,8 +291,24 @@ public partial class LogViewerWindow : Window
                 AppLogger.RevealFileInExplorer(steamLog);
                 return;
             }
+            TxtStatus.Text = "未找到方案 A 的 Steam 磁盘日志文件。";
+            return;
         }
-        AppLogger.OpenAppLogFolder();
+        string targetFile = Path.Combine(_logDir, tag == "installer" ? "installer.log" : "app.log");
+        if (File.Exists(targetFile))
+        {
+            AppLogger.RevealFileInExplorer(targetFile);
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(_logDir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = _logDir, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            TxtStatus.Text = $"打开日志目录失败：{ex.Message}";
+        }
     }
 
     private async void BtnExportZip_Click(object sender, RoutedEventArgs e)
@@ -242,7 +328,7 @@ public partial class LogViewerWindow : Window
         try
         {
             var res = await AppLogger.ExportDiagnosticZipAsync(
-                dlg.FileName, _steamDir, packageDir: null, sourceLabel: "LogViewer");
+                dlg.FileName, _steamDir, packageDir: null, sourceLabel: "LogViewer", overrideLogDir: _logDir);
             string liveNote = res.IncludedLiveSteamJs ? "已包含 Steam 实时 JS 日志" : "未连上运行中的 Steam（已导出全部本地日志）";
             TxtStatus.Text = $"已导出诊断日志包：{res.ZipPath}（{res.FileCount} 个文件）。";
             if (System.Windows.MessageBox.Show(this,

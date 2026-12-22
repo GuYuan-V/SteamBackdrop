@@ -278,7 +278,7 @@ public partial class StyleBrowserPane : System.Windows.Controls.UserControl, IDi
         if (_page is { } page)
         {
             var controls = _rules.Where(r => page.Terms.Any(t => Contains(r, t)));
-            scope = _navigation[page.Tab].Concat(controls);
+            scope = (_navigation.GetValueOrDefault(page.Tab) ?? []).Concat(controls);
         }
         if (file != null) scope = scope.Where(rule => rule.FileName == file);
         var matches = scope.Where(rule => terms.All(term => Contains(rule, term))).ToList();
@@ -337,30 +337,54 @@ public partial class StyleBrowserPane : System.Windows.Controls.UserControl, IDi
         SourceFile.Text = _selected?.FileName ?? "";
         if (_selected != null)
         {
+            const int MaxImmediateRows = 120;
             _edits.TryGetValue(_selected, out var edits);
-            for (int i = 0; i < _selected.Declarations.Length; i++)
+            int total = _selected.Declarations.Length;
+            int limit = _singlePastedRule || total <= MaxImmediateRows ? total : MaxImmediateRows;
+            for (int i = 0; i < limit; i++)
             {
-                SteamDeclaration prop = _selected.Declarations[i];
-                var row = new Grid { Margin = new Thickness(0, 1, 4, 2) };
-                row.ColumnDefinitions.Add(new() { Width = new GridLength(0.45, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new() { Width = new GridLength(0.55, GridUnitType.Star) });
-                var check = new CheckBox {
-                    Content = new TextBlock { Text = prop.Name, TextTrimming = TextTrimming.CharacterEllipsis },
-                    IsChecked = edits?[i].Include == true, VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, 0, 7, 0), ToolTip = prop.Name
+                AddDeclarationRow(i, _selected.Declarations[i], edits);
+            }
+            if (total > limit)
+            {
+                var moreBtn = new System.Windows.Controls.Button
+                {
+                    Content = $"仅显示前 {limit} 项（共 {total} 项），点此展开全部",
+                    Style = (Style)FindResource("FlatBtn"),
+                    Margin = new Thickness(0, 6, 4, 4),
+                    Padding = new Thickness(8, 4, 8, 4)
                 };
-                var input = new TextBox { Text = edits?[i].Value ?? prop.Value, ToolTip = $"原值  {prop.Value}", Padding = new Thickness(5, 3, 5, 3) };
-                _rows.Add((prop, check, input));
-                check.Checked += (_, _) => UpdateSelection();
-                check.Unchecked += (_, _) => UpdateSelection();
-                input.TextChanged += (_, _) => { check.IsChecked = true; UpdateSelection(); };
-                Grid.SetColumn(input, 1);
-                row.Children.Add(check);
-                row.Children.Add(input);
-                Properties.Children.Add(row);
+                moreBtn.Click += (_, _) =>
+                {
+                    Properties.Children.Remove(moreBtn);
+                    for (int i = limit; i < total; i++)
+                        AddDeclarationRow(i, _selected.Declarations[i], edits);
+                };
+                Properties.Children.Add(moreBtn);
             }
         }
         UpdateSelection();
+    }
+
+    private void AddDeclarationRow(int i, SteamDeclaration prop, (bool Include, string Value)[]? edits)
+    {
+        var row = new Grid { Margin = new Thickness(0, 1, 4, 2) };
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(0.45, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(0.55, GridUnitType.Star) });
+        var check = new CheckBox {
+            Content = new TextBlock { Text = prop.Name, TextTrimming = TextTrimming.CharacterEllipsis },
+            IsChecked = edits?[i].Include == true, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 7, 0), ToolTip = prop.Name
+        };
+        var input = new TextBox { Text = edits?[i].Value ?? prop.Value, ToolTip = $"原值  {prop.Value}", Padding = new Thickness(5, 3, 5, 3) };
+        _rows.Add((prop, check, input));
+        check.Checked += (_, _) => UpdateSelection();
+        check.Unchecked += (_, _) => UpdateSelection();
+        input.TextChanged += (_, _) => { check.IsChecked = true; UpdateSelection(); };
+        Grid.SetColumn(input, 1);
+        row.Children.Add(check);
+        row.Children.Add(input);
+        Properties.Children.Add(row);
     }
 
     private void UpdateSelection()

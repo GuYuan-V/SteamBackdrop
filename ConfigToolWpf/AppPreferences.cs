@@ -9,6 +9,7 @@ public sealed class AppPreferences
     public bool autoSync { get; set; }
     public bool effectsAutoSave { get; set; }
     public bool useLiveCapture { get; set; }
+    public bool followWindowSwitch { get; set; } = true;
     public string lastPage { get; set; } = "appearance";
     public bool colorExpanded { get; set; } = true;
     public bool blurExpanded { get; set; } = true;

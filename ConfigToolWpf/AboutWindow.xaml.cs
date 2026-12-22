@@ -12,10 +12,15 @@ public partial class AboutWindow : Window
 {
     private readonly Func<bool>? _beforeUpgradeClose;
     private readonly string? _steamDir;
+    private readonly string? _packageDir;
     private ReleaseInfo? _availableUpdate;
     private bool _checking;
+    private bool _downloading;
+    private bool _closed;
+    private CancellationTokenSource? _updateCts;
 
     public bool UpgradeLaunched { get; private set; }
+    public string? DownloadedInstallerPath { get; private set; }
     public ReleaseInfo? AvailableUpdate => _availableUpdate;
 
     [DllImport("dwmapi.dll")]
@@ -33,15 +38,28 @@ public partial class AboutWindow : Window
         catch { }
     }
 
-    public AboutWindow(ReleaseInfo? knownUpdate = null, Func<bool>? beforeUpgradeClose = null, bool showUpdater = true, string? steamDir = null)
+    public AboutWindow(ReleaseInfo? knownUpdate = null, Func<bool>? beforeUpgradeClose = null, bool showUpdater = true, string? steamDir = null, string? packageDir = null)
     {
         InitializeComponent();
         _availableUpdate = knownUpdate;
         _beforeUpgradeClose = beforeUpgradeClose;
         _steamDir = steamDir;
+        _packageDir = packageDir;
+        Closing += (_, _) =>
+        {
+            _closed = true;
+            _updateCts?.Cancel();
+        };
 
         string current = AppUpdater.CurrentVersion().ToString(3);
-        TxtVersion.Text = current;
+        string buildStamp = "";
+        try
+        {
+            if (!string.IsNullOrEmpty(Environment.ProcessPath) && File.Exists(Environment.ProcessPath))
+                buildStamp = $" ({File.GetLastWriteTime(Environment.ProcessPath):yyyy-MM-dd HH:mm})";
+        }
+        catch { }
+        TxtVersion.Text = current + buildStamp;
         ImgWechat.Source = LoadEmbeddedImage("Backdrop.sponsor_wechat.png");
         ImgAlipay.Source = LoadEmbeddedImage("Backdrop.sponsor_alipay.png");
 
@@ -127,7 +145,7 @@ public partial class AboutWindow : Window
         try
         {
             var res = await AppLogger.ExportDiagnosticZipAsync(
-                dlg.FileName, dir, packageDir: null, sourceLabel: "AboutWindow");
+                dlg.FileName, dir, packageDir: _packageDir, sourceLabel: "AboutWindow");
             string liveNote = res.IncludedLiveSteamJs ? "已包含 Steam 实时 JS 日志" : "未连上运行中的 Steam（已导出全部本地日志）";
             if (System.Windows.MessageBox.Show(this,
                 $"诊断日志包已导出：\n{res.ZipPath}\n\n共打包 {res.FileCount} 个文件（{liveNote}）。\n\n是否在资源管理器中打开所在位置？",
@@ -150,16 +168,28 @@ public partial class AboutWindow : Window
 
     private async void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)
     {
+        if (_downloading)
+        {
+            _updateCts?.Cancel();
+            BtnCheckUpdate.IsEnabled = false;
+            TxtUpdateStatus.Text = "正在取消下载…";
+            return;
+        }
         if (_checking) return;
         _checking = true;
+        _updateCts?.Dispose();
+        _updateCts = new CancellationTokenSource();
+        var ct = _updateCts.Token;
         BtnCheckUpdate.IsEnabled = false;
         TxtUpdateStatus.Text = "正在检查更新…";
+        bool downloadDone = false;
 
         try
         {
-            var res = _availableUpdate != null
+            var res = (_availableUpdate != null && !string.IsNullOrWhiteSpace(_availableUpdate.Notes))
                 ? new UpdateCheckResult(AppUpdater.CurrentVersion(), _availableUpdate, _availableUpdate.Version > AppUpdater.CurrentVersion())
-                : await AppUpdater.CheckAsync();
+                : await AppUpdater.CheckAsync(ct: ct);
+            if (_closed || ct.IsCancellationRequested) return;
 
             if (!res.HasUpdate || res.Latest == null)
             {
@@ -181,24 +211,63 @@ public partial class AboutWindow : Window
                 $"{notes}\n\n" +
                 "是否立即下载安装包、校验 SHA-256 并启动升级？（草稿和已导入美化包会保留）",
                 "发现新版本", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
-            if (answer != MessageBoxResult.Yes) return;
+            if (answer != MessageBoxResult.Yes || _closed) return;
 
-            if (_beforeUpgradeClose != null && !_beforeUpgradeClose()) return;
+            if (_beforeUpgradeClose != null && !_beforeUpgradeClose())
+            {
+                TxtUpdateStatus.Text = "保存未完成，已取消更新。";
+                return;
+            }
 
+            _downloading = true;
+            BtnCheckUpdate.Content = "取消下载";
+            BtnCheckUpdate.IsEnabled = true;
             TxtUpdateStatus.Text = $"正在下载 v{latest.Version.ToString(3)}…";
-            var progress = new Progress<double>(pct =>
-                Dispatcher.InvokeAsync(() => TxtUpdateStatus.Text = $"正在下载 v{latest.Version.ToString(3)}… {pct:0}%"));
+            long lastUiTicks = 0;
+            var detailProgress = new Progress<DownloadProgress>(p =>
+            {
+                if (downloadDone || _closed || ct.IsCancellationRequested) return;
+                long now = Environment.TickCount64;
+                if (p.Percent < 100 && now - lastUiTicks < 150) return;
+                lastUiTicks = now;
+                double gotMb = p.BytesReceived / (1024.0 * 1024.0);
+                TxtUpdateStatus.Text = p.TotalBytes > 0
+                    ? $"正在下载 v{latest.Version.ToString(3)}… {gotMb:F1} / {p.TotalBytes / (1024.0 * 1024.0):F1} MB ({p.Percent:0}%)"
+                    : $"正在下载 v{latest.Version.ToString(3)}… {gotMb:F1} MB";
+            });
             string downloadDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "SteamBackdrop", "updates");
-            string installerPath = await AppUpdater.DownloadAndVerifyAsync(latest, downloadDir, progress);
+            string installerPath = await AppUpdater.DownloadAndVerifyAsync(
+                latest, downloadDir, progress: null, ct: ct, detailProgress: detailProgress,
+                stageChanged: msg =>
+                {
+                    if (!downloadDone && !_closed && !ct.IsCancellationRequested)
+                        Dispatcher.InvokeAsync(() => { if (!downloadDone && !_closed) TxtUpdateStatus.Text = msg; });
+                });
+            downloadDone = true;
+            if (_closed || ct.IsCancellationRequested) return;
+
             TxtUpdateStatus.Text = "下载并校验完成，正在启动安装程序…";
-            Process.Start(new ProcessStartInfo(installerPath) { UseShellExecute = true });
+            DownloadedInstallerPath = installerPath;
             UpgradeLaunched = true;
+            if (_beforeUpgradeClose == null)
+                Process.Start(new ProcessStartInfo(installerPath) { UseShellExecute = true });
             Close();
+        }
+        catch (OperationCanceledException)
+        {
+            downloadDone = true;
+            if (!_closed)
+            {
+                TxtUpdateStatus.Text = "已取消下载（已保留断点，下次可继续）。";
+            }
         }
         catch (Exception ex)
         {
+            downloadDone = true;
+            AppLogger.Error("Updater", "Update check/download failed", ex);
+            if (_closed) return;
             TxtUpdateStatus.Text = $"检查/下载更新失败：{ex.Message}";
             if (System.Windows.MessageBox.Show(this,
                 $"在线更新失败：{ex.Message}\n\n是否打开 GitHub Releases 页面手动下载？",
@@ -214,8 +283,16 @@ public partial class AboutWindow : Window
         }
         finally
         {
+            downloadDone = true;
+            _downloading = false;
             _checking = false;
-            BtnCheckUpdate.IsEnabled = true;
+            if (!_closed)
+            {
+                BtnCheckUpdate.Content = _availableUpdate != null && _availableUpdate.Version > AppUpdater.CurrentVersion()
+                    ? $"↑  更新至 v{_availableUpdate.Version.ToString(3)}"
+                    : "↑  检查更新";
+                BtnCheckUpdate.IsEnabled = true;
+            }
         }
     }
 }

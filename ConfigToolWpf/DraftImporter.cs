@@ -166,10 +166,27 @@ public static class DraftImporter
         if (subConfigDirs.Length > 0)
         {
             var imported = new List<string>();
-            foreach (var sub in subConfigDirs)
+            try
             {
-                var r = ImportFromConfigDir(sub, workspaceRoot, parentRoot: dir);
-                imported.AddRange(r.ImportedNames);
+                foreach (var sub in subConfigDirs)
+                {
+                    var r = ImportFromConfigDir(sub, workspaceRoot, parentRoot: dir);
+                    imported.AddRange(r.ImportedNames);
+                }
+            }
+            catch
+            {
+                string packsRoot = Path.Combine(workspaceRoot, "packs");
+                foreach (var n in imported)
+                {
+                    try
+                    {
+                        string d = Path.Combine(packsRoot, n);
+                        if (Directory.Exists(d)) Directory.Delete(d, recursive: true);
+                    }
+                    catch { }
+                }
+                throw;
             }
             return new DraftImportResult(imported.ToArray(), imported[0]);
         }
@@ -204,6 +221,8 @@ public static class DraftImporter
         {
             string candidate = Path.Combine(sub, "steamui", "steam_mh_static", "bundle.json");
             if (File.Exists(candidate)) return candidate;
+            string staticAlt = Path.Combine(sub, "steam_mh_static", "bundle.json");
+            if (File.Exists(staticAlt)) return staticAlt;
             string alt = Path.Combine(sub, "bundle.json");
             if (File.Exists(alt)) return alt;
         }
@@ -291,6 +310,15 @@ public static class DraftImporter
             catch
             {
                 try { if (Directory.Exists(draftDir)) Directory.Delete(draftDir, recursive: true); } catch { }
+                foreach (var n in imported)
+                {
+                    try
+                    {
+                        string prev = Path.Combine(packsRoot, n);
+                        if (Directory.Exists(prev)) Directory.Delete(prev, recursive: true);
+                    }
+                    catch { }
+                }
                 throw;
             }
         }
@@ -321,8 +349,25 @@ public static class DraftImporter
 
         string varsCss = node["varsCss"]?.GetValue<string>() ?? "";
         var vars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match m in CssVarRegex.Matches(varsCss))
-            vars[m.Groups[1].Value] = m.Groups[2].Value.Trim();
+        var scopedVars = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        var blockMatches = Regex.Matches(varsCss, @"(:root|html\.smh-(?:main|store|friends|chat|login|loading-active|settings|overlay))\s*\{([^}]*)\}", RegexOptions.IgnoreCase);
+        if (blockMatches.Count > 0)
+        {
+            foreach (Match bm in blockMatches)
+            {
+                string sel = bm.Groups[1].Value.Trim().ToLowerInvariant();
+                var target = sel == ":root"
+                    ? vars
+                    : (scopedVars.TryGetValue(sel, out var existing) ? existing : (scopedVars[sel] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)));
+                foreach (Match m in CssVarRegex.Matches(bm.Groups[2].Value))
+                    target[m.Groups[1].Value] = m.Groups[2].Value.Trim();
+            }
+        }
+        else
+        {
+            foreach (Match m in CssVarRegex.Matches(varsCss))
+                vars[m.Groups[1].Value] = m.Groups[2].Value.Trim();
+        }
 
         if (vars.TryGetValue("--smh-bg-position", out var pos) && !string.IsNullOrWhiteSpace(pos))
             cfg.bgPosition = pos;
@@ -332,22 +377,104 @@ public static class DraftImporter
             cfg.accentHover = accentHover;
         if (TryParseAlphaPercent(vars, "--smh-global-alpha", out int gd))
             cfg.globalDarkness = Math.Clamp(gd, 0, 85);
+        if (TryParsePx(vars, "--smh-page-bg-blur", out int mbb))
+            cfg.mainBgBlurPx = Math.Clamp(mbb, 0, 20);
         if (TryParseAlphaPercent(vars, "--smh-sidebar-alpha", out int sa))
             cfg.sidebarOpacity = Math.Clamp(sa, 0, 90);
         if (TryParseAlphaPercent(vars, "--smh-maincontent-alpha", out int md))
             cfg.mainContentDarkness = Math.Clamp(md, 0, 90);
+        if (TryParseAlphaPercent(vars, "--smh-header-alpha", out int ha))
+            cfg.headerOpacity = Math.Clamp(ha, 0, 90);
+        if (TryParsePx(vars, "--smh-header-blur", out int hb))
+            cfg.headerBlurPx = Math.Clamp(hb, 0, 30);
         if (TryParseAlphaPercent(vars, "--smh-store-alpha", out int sta))
             cfg.storeOpacity = Math.Clamp(sta, 0, 95);
         else
             cfg.storeOpacity = Math.Clamp(cfg.mainContentDarkness, 0, 95);
+        if (TryParseAlphaPercent(vars, "--smh-store-header-alpha", out int stha))
+            cfg.storeHeaderOpacity = Math.Clamp(stha, 0, 95);
+        if (TryParsePx(vars, "--smh-store-blur", out int stbl))
+            cfg.storeBlurPx = Math.Clamp(stbl, 0, 30);
         if (TryParsePx(vars, "--smh-gamelist-blur", out int gb))
             cfg.gameListBlurPx = Math.Clamp(gb, 0, 30);
         if (TryParsePx(vars, "--smh-maincontent-blur", out int mb))
             cfg.mainContentBlurPx = Math.Clamp(mb, 0, 30);
+        if (TryParseAlphaPercent(vars, "--smh-border-alpha", out int ba))
+            cfg.borderGlowOpacity = Math.Clamp(ba, 0, 100);
+        if (TryParsePx(vars, "--smh-radius", out int rad))
+            cfg.panelRadiusPx = Math.Clamp(rad, 0, 16);
         if (vars.TryGetValue("--smh-font-family", out var font) && !string.IsNullOrWhiteSpace(font))
             cfg.fontFamily = font;
         if (TryParsePx(vars, "--smh-font-size", out int fs))
             cfg.fontSize = Math.Clamp(fs, 11, 20);
+
+        if (scopedVars.TryGetValue("html.smh-main", out var mainV))
+        {
+            if (TryParseAlphaPercent(mainV, "--smh-page-scrim", out int v)) cfg.globalDarkness = Math.Clamp(v, 0, 85);
+            if (TryParsePx(mainV, "--smh-page-bg-blur", out int v2)) cfg.mainBgBlurPx = Math.Clamp(v2, 0, 20);
+            if (TryParseAlphaPercent(mainV, "--smh-header-alpha", out int v3)) cfg.headerOpacity = Math.Clamp(v3, 0, 90);
+            if (TryParsePx(mainV, "--smh-header-blur", out int v4)) cfg.headerBlurPx = Math.Clamp(v4, 0, 30);
+            if (TryParseAlphaPercent(mainV, "--smh-sidebar-alpha", out int v5)) cfg.sidebarOpacity = Math.Clamp(v5, 0, 90);
+            if (TryParsePx(mainV, "--smh-gamelist-blur", out int v6)) cfg.gameListBlurPx = Math.Clamp(v6, 0, 30);
+            if (TryParseAlphaPercent(mainV, "--smh-maincontent-alpha", out int v7)) cfg.mainContentDarkness = Math.Clamp(v7, 0, 90);
+            if (TryParsePx(mainV, "--smh-maincontent-blur", out int v8)) cfg.mainContentBlurPx = Math.Clamp(v8, 0, 30);
+        }
+        if (scopedVars.TryGetValue("html.smh-store", out var storeV))
+        {
+            if (TryParseAlphaPercent(storeV, "--smh-page-scrim", out int v)) cfg.storeBgDarkness = Math.Clamp(v, 0, 85);
+            if (TryParsePx(storeV, "--smh-page-bg-blur", out int v2)) cfg.storeBgBlurPx = Math.Clamp(v2, 0, 20);
+            if (TryParseAlphaPercent(storeV, "--smh-store-header-alpha", out int v3)) cfg.storeHeaderOpacity = Math.Clamp(v3, 0, 95);
+            if (TryParseAlphaPercent(storeV, "--smh-store-alpha", out int v4)) cfg.storeOpacity = Math.Clamp(v4, 0, 95);
+            if (TryParsePx(storeV, "--smh-store-blur", out int v5)) cfg.storeBlurPx = Math.Clamp(v5, 0, 30);
+        }
+        if (scopedVars.TryGetValue("html.smh-friends", out var frV))
+        {
+            if (TryParseAlphaPercent(frV, "--smh-page-scrim", out int v)) cfg.friendsBgDarkness = Math.Clamp(v, 0, 85);
+            if (TryParsePx(frV, "--smh-page-bg-blur", out int v2)) cfg.friendsBgBlurPx = Math.Clamp(v2, 0, 20);
+            if (TryParseAlphaPercent(frV, "--smh-header-alpha", out int v3)) cfg.friendsHeaderOpacity = Math.Clamp(v3, 0, 90);
+            if (TryParseAlphaPercent(frV, "--smh-maincontent-alpha", out int v4)) cfg.friendsPanelOpacity = Math.Clamp(v4, 0, 90);
+            if (TryParsePx(frV, "--smh-maincontent-blur", out int v5)) cfg.friendsBlurPx = Math.Clamp(v5, 0, 30);
+        }
+        if (scopedVars.TryGetValue("html.smh-chat", out var chV))
+        {
+            if (TryParseAlphaPercent(chV, "--smh-page-scrim", out int v)) cfg.chatBgDarkness = Math.Clamp(v, 0, 85);
+            if (TryParsePx(chV, "--smh-page-bg-blur", out int v2)) cfg.chatBgBlurPx = Math.Clamp(v2, 0, 20);
+            if (TryParseAlphaPercent(chV, "--smh-header-alpha", out int v3)) cfg.chatHeaderOpacity = Math.Clamp(v3, 0, 90);
+            if (TryParseAlphaPercent(chV, "--smh-maincontent-alpha", out int v4)) cfg.chatPanelOpacity = Math.Clamp(v4, 0, 90);
+            if (TryParsePx(chV, "--smh-maincontent-blur", out int v5)) cfg.chatBlurPx = Math.Clamp(v5, 0, 30);
+            if (TryParseAlphaPercent(chV, "--smh-input-alpha", out int v6)) cfg.chatInputOpacity = Math.Clamp(v6, 0, 95);
+            if (TryParseAlphaPercent(chV, "--smh-chat-msg-alpha", out int v7)) cfg.chatMsgOpacity = Math.Clamp(v7, 0, 95);
+            if (TryParsePx(chV, "--smh-chat-msg-blur", out int v8)) cfg.chatMsgBlurPx = Math.Clamp(v8, 0, 24);
+        }
+        if (scopedVars.TryGetValue("html.smh-login", out var lgV))
+        {
+            if (TryParseAlphaPercent(lgV, "--smh-page-scrim", out int v)) cfg.loginBgDarkness = Math.Clamp(v, 0, 85);
+            if (TryParsePx(lgV, "--smh-page-bg-blur", out int v2)) cfg.loginBgBlurPx = Math.Clamp(v2, 0, 20);
+            if (TryParseAlphaPercent(lgV, "--smh-login-panel-alpha", out int v3)) cfg.loginPanelOpacity = Math.Clamp(v3, 0, 90);
+            if (TryParsePx(lgV, "--smh-login-panel-blur", out int v4)) cfg.loginPanelBlurPx = Math.Clamp(v4, 0, 30);
+            if (TryParseAlphaPercent(lgV, "--smh-input-alpha", out int v5)) cfg.loginInputOpacity = Math.Clamp(v5, 0, 95);
+        }
+        if (scopedVars.TryGetValue("html.smh-loading-active", out var ldV))
+        {
+            if (TryParseAlphaPercent(ldV, "--smh-page-scrim", out int v)) cfg.loadingBgDarkness = Math.Clamp(v, 0, 85);
+            if (TryParsePx(ldV, "--smh-page-bg-blur", out int v2)) cfg.loadingBgBlurPx = Math.Clamp(v2, 0, 20);
+        }
+        if (scopedVars.TryGetValue("html.smh-settings", out var stV))
+        {
+            if (TryParseAlphaPercent(stV, "--smh-page-scrim", out int v)) cfg.settingsBgDarkness = Math.Clamp(v, 0, 85);
+            if (TryParsePx(stV, "--smh-page-bg-blur", out int v2)) cfg.settingsBgBlurPx = Math.Clamp(v2, 0, 20);
+            if (TryParseAlphaPercent(stV, "--smh-sidebar-alpha", out int v3)) cfg.settingsSidebarOpacity = Math.Clamp(v3, 0, 90);
+            if (TryParseAlphaPercent(stV, "--smh-maincontent-alpha", out int v4)) cfg.settingsPanelOpacity = Math.Clamp(v4, 0, 90);
+            if (TryParsePx(stV, "--smh-maincontent-blur", out int v5)) cfg.settingsBlurPx = Math.Clamp(v5, 0, 30);
+        }
+        if (scopedVars.TryGetValue("html.smh-overlay", out var ovV))
+        {
+            if (TryParseAlphaPercent(ovV, "--smh-page-scrim", out int v)) cfg.overlayBgDarkness = Math.Clamp(v, 0, 85);
+            if (TryParsePx(ovV, "--smh-page-bg-blur", out int v2)) cfg.overlayBgBlurPx = Math.Clamp(v2, 0, 20);
+            if (TryParseAlphaPercent(ovV, "--smh-header-alpha", out int v3)) cfg.overlayBarOpacity = Math.Clamp(v3, 0, 90);
+            if (TryParseAlphaPercent(ovV, "--smh-maincontent-alpha", out int v4)) cfg.overlayPanelOpacity = Math.Clamp(v4, 0, 90);
+            if (TryParsePx(ovV, "--smh-maincontent-blur", out int v5)) cfg.overlayBlurPx = Math.Clamp(v5, 0, 30);
+        }
 
         string mediaSrcDir = Path.Combine(staticDir, "media");
         var videosObj = node["videos"] as JsonObject;
@@ -383,6 +510,7 @@ public static class DraftImporter
         string friendsSrc = ResolveSlotSourceFile("friends");
         string chatSrc = ResolveSlotSourceFile("chat");
         string loginSrc = ResolveSlotSourceFile("login");
+        string loadingSrc = ResolveSlotSourceFile("loading");
         string settingsSrc = ResolveSlotSourceFile("settings");
         string overlaySrc = ResolveSlotSourceFile("overlay");
 
@@ -392,8 +520,55 @@ public static class DraftImporter
         string chatRef = string.IsNullOrEmpty(friendsSrc) ? mainSrc : friendsSrc;
         cfg.chatBackground = string.Equals(chatSrc, chatRef, StringComparison.OrdinalIgnoreCase) ? "" : CopySlot(chatSrc);
         cfg.loginBackground = string.Equals(loginSrc, mainSrc, StringComparison.OrdinalIgnoreCase) ? "" : CopySlot(loginSrc);
+        string loadingRef = string.IsNullOrEmpty(loginSrc) ? mainSrc : loginSrc;
+        cfg.loadingBackground = string.Equals(loadingSrc, loadingRef, StringComparison.OrdinalIgnoreCase) ? "" : CopySlot(loadingSrc);
         cfg.settingsBackground = string.Equals(settingsSrc, mainSrc, StringComparison.OrdinalIgnoreCase) ? "" : CopySlot(settingsSrc);
         cfg.overlayBackground = string.Equals(overlaySrc, mainSrc, StringComparison.OrdinalIgnoreCase) ? "" : CopySlot(overlaySrc);
+
+        // Responsive viewport scrims round-trip
+        if (node["scrims"] is JsonObject scrimsObj)
+        {
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var map = new Dictionary<string, List<ViewportScrim>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in scrimsObj)
+            {
+                try
+                {
+                    var list = kv.Value?.Deserialize<List<ViewportScrim>>(opts);
+                    if (list != null && list.Count > 0) map[kv.Key.ToLowerInvariant()] = list;
+                }
+                catch { }
+            }
+            if (map.Count > 0) cfg.pageScrims = map;
+        }
+
+        // Loading animation round-trip
+        if (node["loadingAnim"] is JsonObject animObj)
+        {
+            string? aType = animObj["type"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(aType)) cfg.loadingAnimType = aType.ToLowerInvariant();
+            if (animObj["sizePx"] != null) cfg.loadingAnimSizePx = Math.Clamp(animObj["sizePx"]!.GetValue<int>(), 32, 240);
+            if (animObj["speedMs"] != null) cfg.loadingAnimSpeedMs = Math.Clamp(animObj["speedMs"]!.GetValue<int>(), 400, 3000);
+            if (animObj["global"] != null) cfg.loadingAnimGlobal = animObj["global"]!.GetValue<bool>();
+            string? aCol = animObj["color"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(aCol) && aCol.StartsWith('#') && aCol.Length == 7)
+                cfg.loadingAnimColor = aCol;
+            string? aUrl = animObj["url"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(aUrl))
+            {
+                var am = MediaUrlRegex.Match(aUrl);
+                if (am.Success)
+                {
+                    string fName = Uri.UnescapeDataString(am.Groups[1].Value);
+                    if (Path.GetFileName(fName) == fName)
+                    {
+                        string srcPath = Path.Combine(mediaSrcDir, fName);
+                        if (File.Exists(srcPath) && PackExporter.IsMedia(srcPath))
+                            cfg.loadingAnimMedia = CopySlot(srcPath);
+                    }
+                }
+            }
+        }
 
         // CSS restoration
         string customCss = node["customCss"]?.GetValue<string>() ?? "";

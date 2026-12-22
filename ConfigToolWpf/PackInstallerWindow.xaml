@@ -46,7 +46,8 @@
         </StackPanel>
 
         <!-- Body -->
-        <StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,2,0">
             <!-- Pack List -->
             <Border Background="#20232A" BorderBrush="#323743" BorderThickness="1" CornerRadius="3" Padding="12,10" Margin="0,0,0,10">
                 <StackPanel>
@@ -65,7 +66,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="TxtSteamDir" IsReadOnly="True" VerticalContentAlignment="Center"/>
-                        <Button Grid.Column="1" Content="浏览…" Style="{StaticResource FlatBtn}" Margin="6,0,0,0"
+                        <Button Grid.Column="1" x:Name="BtnBrowse" Content="浏览…" Style="{StaticResource FlatBtn}" Margin="6,0,0,0"
                                 Padding="12,4" Click="BtnBrowse_Click"/>
                     </Grid>
                     <TextBlock x:Name="TxtSteamState" Text="" FontSize="11.5" Foreground="#9EAAB8"
@@ -92,5 +93,6 @@
                           Content="导入后自动创建桌面「Steam (美化版)」快捷方式（-noverifyfiles）"/>
             </Border>
         </StackPanel>
+        </ScrollViewer>
     </DockPanel>
 </Window>

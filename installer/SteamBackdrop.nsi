@@ -39,8 +39,10 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "GuYuan-V"
 !define MUI_FINISHPAGE_RUN_TEXT "启动 SteamBackdrop"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_FINISH
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "卸载制作器及其快捷方式。草稿、备份及已导入 Steam 的美化包将保留。如需移除美化包，请先在制作器中使用「卸载美化」。"
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "准备卸载 SteamBackdrop 制作器。下一步你可以选择是否一并卸载 Steam 中的美化包，以及是否删除本地草稿、备份与日志。"
 !insertmacro MUI_UNPAGE_CONFIRM
+!define MUI_COMPONENTSPAGE_TEXT_TOP "默认仅卸载制作器程序并保留你的美化包与草稿数据；如需一并清理，请勾选下方选项。"
+!insertmacro MUI_UNPAGE_COMPONENTS
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
@@ -60,8 +62,22 @@ Section "!SteamBackdrop 美化包制作器" Main
       Abort
     ${EndIf}
   ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\SteamBackdrop.exe"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\SteamBackdrop.exe" a
+    ${If} ${Errors}
+      MessageBox MB_ICONSTOP|MB_OK "检测到 SteamBackdrop 正在运行，无法覆盖更新。$\r$\n请先完全关闭正在运行的 SteamBackdrop，再重新运行安装程序。" /SD IDOK
+      Abort
+    ${EndIf}
+    FileClose $1
+  ${EndIf}
   SetOutPath "$INSTDIR"
+  ClearErrors
   File /oname=SteamBackdrop.exe "${PAYLOAD}"
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP|MB_OK "无法覆盖 $INSTDIR\SteamBackdrop.exe。$\r$\n请先完全关闭正在运行的 SteamBackdrop 后再重试。" /SD IDOK
+    Abort
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall-SteamBackdrop.exe"
   WriteRegStr HKCU "${ARP}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
@@ -73,6 +89,10 @@ Section "!SteamBackdrop 美化包制作器" Main
   WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"$INSTDIR\Uninstall-SteamBackdrop.exe" /S'
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1
   WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
+  WriteRegStr HKCU "Software\Classes\steambackdrop" "" "URL:SteamBackdrop Protocol"
+  WriteRegStr HKCU "Software\Classes\steambackdrop" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\steambackdrop\DefaultIcon" "" '"$INSTDIR\SteamBackdrop.exe",0'
+  WriteRegStr HKCU "Software\Classes\steambackdrop\shell\open\command" "" '"$INSTDIR\SteamBackdrop.exe" "%1"'
   ${IfNot} ${FileExists} "$SMPROGRAMS\SteamBackdrop.lnk"
     CreateShortcut "$SMPROGRAMS\SteamBackdrop.lnk" "$INSTDIR\SteamBackdrop.exe"
     WriteRegDWORD HKCU "${ARP}" "StartShortcut" 1
@@ -118,13 +138,38 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-Section "Uninstall"
+Section "un.SteamBackdrop 美化包制作器（程序与快捷方式）" un.Main
+  SectionIn RO
+SectionEnd
+
+Section /o "un.同时卸载 Steam 中的美化包与加载器（含 version.dll，会关闭 Steam）" un.RemoveSteamThemes
+SectionEnd
+
+Section /o "un.同时删除本地草稿、备份、配置与日志数据" un.RemoveUserData
+SectionEnd
+
+Section "-un.Execute"
   SetRegView 64
   SetShellVarContext current
   ReadRegStr $0 HKCU "${ARP}" "InstallLocation"
   ${If} $0 != $INSTDIR
     MessageBox MB_ICONSTOP|MB_OK "卸载目录与已注册的安装目录不一致。" /SD IDOK
     Abort
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\SteamBackdrop.exe"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\SteamBackdrop.exe" a
+    ${If} ${Errors}
+      MessageBox MB_ICONSTOP|MB_OK "无法移除制作器。请关闭 SteamBackdrop 后重试。" /SD IDOK
+      Abort
+    ${EndIf}
+    FileClose $1
+  ${EndIf}
+  ${If} ${SectionIsSelected} ${un.RemoveSteamThemes}
+    ExecWait '"$INSTDIR\SteamBackdrop.exe" --uninstall-steam-all' $2
+    ${If} $2 != 0
+      MessageBox MB_ICONEXCLAMATION|MB_OK "未能完全清理 Steam 中的美化包（请确认 Steam 已完全退出）。制作器将继续卸载。" /SD IDOK
+    ${EndIf}
   ${EndIf}
   ClearErrors
   Delete "$INSTDIR\SteamBackdrop.exe"
@@ -141,6 +186,10 @@ Section "Uninstall"
     Delete "$DESKTOP\SteamBackdrop.lnk"
   ${EndIf}
   DeleteRegKey HKCU "${ARP}"
+  DeleteRegKey HKCU "Software\Classes\steambackdrop"
   Delete "$INSTDIR\Uninstall-SteamBackdrop.exe"
   RMDir "$INSTDIR"
+  ${If} ${SectionIsSelected} ${un.RemoveUserData}
+    RMDir /r "$LOCALAPPDATA\SteamBackdrop"
+  ${EndIf}
 SectionEnd

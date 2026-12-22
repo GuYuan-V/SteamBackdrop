@@ -7,16 +7,23 @@ namespace SteamMhConfigTool;
 
 public static class EffectFiles
 {
+    private static string ReadShared(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var sr = new StreamReader(fs);
+        return sr.ReadToEnd();
+    }
+
     public static Dictionary<string,string> Load(string packDir)
     {
         var files = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         string custom = Path.Combine(packDir, "custom.css");
-        files.Add("custom.css", File.Exists(custom) ? File.ReadAllText(custom) : "");
+        files.Add("custom.css", File.Exists(custom) ? ReadShared(custom) : "");
         string dir = Path.Combine(packDir, "effects");
         if (Directory.Exists(dir))
         {
             foreach (string path in Directory.EnumerateFiles(dir).Where(IsEffect).Order(StringComparer.OrdinalIgnoreCase))
-                files.Add("effects/" + Path.GetFileName(path), File.ReadAllText(path));
+                files.Add("effects/" + Path.GetFileName(path), ReadShared(path));
         }
         return files;
     }
@@ -119,7 +126,7 @@ public static class EffectFiles
                 encoder.Save(output);
                 if (output.Length < 360000) bg = "url(data:image/jpeg;base64," + Convert.ToBase64String(output.ToArray()) + ")";
             }
-            catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException) { }
+            catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or System.Runtime.InteropServices.COMException) { }
         }
         string variables = PackExporter.BuildVariablesCss(cfg, bg, "none", "none", "none", "none", "none");
         if (cfg.overridesOnly)

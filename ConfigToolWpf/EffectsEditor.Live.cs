@@ -15,20 +15,27 @@ public partial class EffectsEditor
     private SteamPage? _page;
     private bool _linkingPage;
     private string _pageNotice = "";
-    private bool _listing, _refreshingWindows, _startingMock, _syncing, _restart;
+    private bool _listing, _refreshingWindows, _pendingRefresh, _pendingRequestOpen, _startingMock, _syncing, _restart;
+    private int _refreshGen;
     private bool IsLive => ViewMode.SelectedIndex == 0;
 
     private async void Editor_Loaded(object sender, RoutedEventArgs e)
     {
         if (_closed || _owner != null) return;
         _owner = Window.GetWindow(this);
+        if (_owner == null) return;
         _owner.StateChanged += OwnerStateChanged;
         string steamDir = _steamDir;
+        int gen = _refreshGen;
         List<SteamWindowInfo> initial;
         try { initial = await Task.Run(() => SteamWindowMirror.ListWindows(steamDir)); }
         catch { initial = []; }
-        if (_closed) return;
-        ViewMode.SelectedIndex = initial.Count > 0 ? 0 : 1;
+        if (_closed || gen != _refreshGen || !string.Equals(steamDir, _steamDir, StringComparison.OrdinalIgnoreCase)) return;
+        if (ViewMode.SelectedIndex < 0)
+        {
+            _windows = initial;
+            ViewMode.SelectedIndex = initial.Count > 0 ? 0 : 1;
+        }
     }
 
     private void OwnerStateChanged(object? sender, EventArgs e) => UpdatePreviewMode();
@@ -53,7 +60,11 @@ public partial class EffectsEditor
         bool active = IsVisible && _owner.WindowState != WindowState.Minimized;
         _windowTimer.IsEnabled = active && IsLive;
         if (!active || !IsLive) DropMirror();
-        if ((!active || IsLive) && _ready) Preview.CoreWebView2.Navigate("about:blank");
+        if ((!active || IsLive) && _ready)
+        {
+            try { Preview.CoreWebView2?.Navigate("about:blank"); }
+            catch { _ready = false; }
+        }
         if (!active) return;
 
         Sources.Visibility = LiveFooter.Visibility = LiveArea.Visibility = IsLive ? Visibility.Visible : Visibility.Collapsed;
@@ -128,33 +139,44 @@ public partial class EffectsEditor
 
     private async void RefreshWindows(bool requestOpen = false)
     {
-        if (!IsLive || _closed || !_windowTimer.IsEnabled || _refreshingWindows) return;
+        if (!IsLive || _closed || !_windowTimer.IsEnabled) return;
+        if (_refreshingWindows)
+        {
+            _pendingRefresh = true;
+            _pendingRequestOpen |= requestOpen;
+            return;
+        }
         _refreshingWindows = true;
         try
         {
             string steamDir = _steamDir;
+            int gen = _refreshGen;
             var found = await Task.Run(() => SteamWindowMirror.ListWindows(steamDir));
-            if (!IsLive || _closed || !_windowTimer.IsEnabled) return;
+            if (!IsLive || _closed || !_windowTimer.IsEnabled || gen != _refreshGen ||
+                !string.Equals(steamDir, _steamDir, StringComparison.OrdinalIgnoreCase)) return;
             IntPtr previous = Sources.SelectedItem is ComboBoxItem { Tag: IntPtr handle } ? handle : IntPtr.Zero;
             // A shortcut may change while the list of HWNDs stays exactly the same.
             var selected = SteamWindowInfo.Choose(found, previous, _target);
-            _listing = true;
-            try
+            if (!Sources.IsDropDownOpen)
             {
-                if (!_windows.SequenceEqual(found))
+                _listing = true;
+                try
                 {
-                    _windows = found;
-                    Sources.Items.Clear();
-                    foreach (var w in found)
+                    if (!_windows.SequenceEqual(found))
                     {
-                        string label = w.View == SteamView.Library ? "Steam 主窗口" : w.Title;
-                        if (w.Minimized) label += "（已最小化）";
-                        Sources.Items.Add(new ComboBoxItem { Content = label, ToolTip = label, Tag = w.Handle });
+                        _windows = found;
+                        Sources.Items.Clear();
+                        foreach (var w in found)
+                        {
+                            string label = w.View == SteamView.Library ? "Steam 主窗口" : w.Title;
+                            if (w.Minimized) label += "（已最小化）";
+                            Sources.Items.Add(new ComboBoxItem { Content = label, ToolTip = label, Tag = w.Handle });
+                        }
                     }
+                    Sources.SelectedIndex = selected == null ? -1 : found.IndexOf(selected);
                 }
-                Sources.SelectedIndex = selected == null ? -1 : found.IndexOf(selected);
+                finally { _listing = false; }
             }
-            finally { _listing = false; }
             ShowWindowPreview();
             if (requestOpen)
             {
@@ -169,6 +191,18 @@ public partial class EffectsEditor
         finally
         {
             _refreshingWindows = false;
+            if (_pendingRefresh && IsLive && !_closed && _windowTimer.IsEnabled)
+            {
+                bool openNext = _pendingRequestOpen;
+                _pendingRefresh = false;
+                _pendingRequestOpen = false;
+                RefreshWindows(openNext);
+            }
+            else
+            {
+                _pendingRefresh = false;
+                _pendingRequestOpen = false;
+            }
         }
     }
 
@@ -176,11 +210,11 @@ public partial class EffectsEditor
     {
         if (_listing || Sources.SelectedIndex < 0) return;
         // A manual choice takes precedence, including on the next timer tick.
-        SetPage(null);
+        SetPage(null, selectStyles: true);
         _target = SteamView.Any;
         ShowWindowPreview();
     }
-    private void LiveArea_SizeChanged(object sender, SizeChangedEventArgs e) => ShowWindowPreview();
+    private void LiveArea_SizeChanged(object sender, SizeChangedEventArgs e) => _mirror?.UpdateBounds();
 
     private void ShowWindowPreview()
     {
@@ -230,10 +264,11 @@ public partial class EffectsEditor
 
     public void SetSyncStatus(bool enabled, bool restart, bool busy = false)
     {
-        if (enabled && !_syncing) AutoSave.IsChecked = true;
         _syncing = enabled;
         _restart = restart;
         EnableSync.IsEnabled = !busy;
+        if (IsLive && _mirror != null)
+            PreviewState.Text = _restart ? "待重启 Steam" : _syncing ? "文件同步中" : "画面只读";
         UpdateLiveHint();
     }
 

@@ -27,8 +27,11 @@ if (-not (Test-Path -LiteralPath $builtDll)) {
     }
     if (-not $clang) { throw 'build\version.dll missing and clang++ not found.' }
     New-Item -ItemType Directory -Force -Path (Join-Path $root 'build') | Out-Null
+    $dllUtc = [DateTime]::UtcNow.ToString("yyyyMMddHHmmss")
     & $clang -std=c++20 -O2 -shared -static `
         -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN `
+        "-DSTEAMBACKDROP_DLL_VERSION=\`"$version\`"" `
+        "-DSTEAMBACKDROP_DLL_BUILD_UTC=\`"$dllUtc\`"" `
         (Join-Path $src 'version_proxy.S') `
         (Join-Path $src 'dllmain.cpp') `
         (Join-Path $src 'iat_hook.cpp') `

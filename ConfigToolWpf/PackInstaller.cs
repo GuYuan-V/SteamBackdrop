@@ -12,7 +12,11 @@ public sealed record PackInstallResult(string[] InstalledNames, string BackupDir
 public static class PackInstaller
 {
     private static readonly Regex MediaUrlRegex = new(
-        @"https://steamloopback\.host/steam_mh_static/media/([^""'\s?]+)(?:\?[^""'\s]*)?",
+        @"https://steamloopback\.host/steam_mh_static/media/([^""'\s?)]+)(?:\?[^""'\s)]*)?",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex StyleFileRegex = new(
+        @"^styles/override-[0-9a-f]{16}\.css$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static PackageSummary InspectPackage(string packageDir)
@@ -38,11 +42,14 @@ public static class PackInstaller
             throw new InvalidDataException("美化包清单中没有可用的美化包。");
 
         var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in arr)
         {
             string? n = item?["name"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(n))
                 throw new InvalidDataException("美化包清单包含无效的名称。");
+            if (!seen.Add(n))
+                throw new InvalidDataException($"美化包清单包含重复的主题名称：{n}");
             names.Add(n);
         }
 
@@ -69,9 +76,23 @@ public static class PackInstaller
         string rev = Guid.NewGuid().ToString("N");
         string ui = Path.Combine(steamDir, "steamui");
         string index = Path.Combine(ui, "index.html");
-        string previousHtml = File.ReadAllText(index);
-        bool changeIndex = patchIndex && previousHtml == ModePatchManager.StripEntry(previousHtml);
-        var (html, version) = ModePatchManager.ReadTemplate(steamDir, rev);
+        string previousHtml = File.Exists(index) ? File.ReadAllText(index) : "";
+        bool changeIndex = patchIndex && File.Exists(index) && previousHtml == ModePatchManager.StripEntry(previousHtml);
+        string html = "";
+        string version = "unknown";
+        if (changeIndex)
+        {
+            (html, version) = ModePatchManager.ReadTemplate(steamDir, rev);
+        }
+        else
+        {
+            string clFile = Path.Combine(ui, "changelist.txt");
+            if (File.Exists(clFile))
+            {
+                string rawCl = File.ReadAllText(clFile).Trim();
+                if (!string.IsNullOrEmpty(rawCl) && rawCl.All(char.IsLetterOrDigit)) version = rawCl;
+            }
+        }
 
         string assets = Path.Combine(ui, "steam_mh_static");
         string bundle = Path.Combine(assets, "bundle.json");
@@ -151,12 +172,23 @@ public static class PackInstaller
                 }
             }
 
-            string styleRel = packObj["styleFile"]?.GetValue<string>() ?? PackExporter.StylePath(packName);
+            if (packObj["loadingAnim"] is JsonObject animObj &&
+                animObj["url"] is JsonValue animUrlVal &&
+                animUrlVal.TryGetValue<string>(out var animUrl) &&
+                !string.IsNullOrEmpty(animUrl))
+            {
+                animObj["url"] = RewriteMediaUrl(animUrl);
+            }
+
+            string? rawStyleRel = packObj["styleFile"]?.GetValue<string>();
+            string styleRel = (!string.IsNullOrWhiteSpace(rawStyleRel) && StyleFileRegex.IsMatch(rawStyleRel))
+                ? rawStyleRel
+                : PackExporter.StylePath(packName);
             packObj["styleFile"] = styleRel;
             string customCss = packObj["customCss"]?.GetValue<string>() ?? "";
-            if (string.IsNullOrEmpty(customCss))
+            if (string.IsNullOrEmpty(customCss) && !string.IsNullOrWhiteSpace(rawStyleRel) && StyleFileRegex.IsMatch(rawStyleRel))
             {
-                string srcSidecar = Path.Combine(srcAssets, styleRel);
+                string srcSidecar = Path.Combine(srcAssets, rawStyleRel);
                 if (File.Exists(srcSidecar)) customCss = File.ReadAllText(srcSidecar);
             }
             packObj["customCss"] = customCss;
@@ -176,13 +208,14 @@ public static class PackInstaller
         data["enabled"] = true;
         data["liveUpdates"] = true;
         data["defaultPack"] = summary.DefaultPack;
+        data["activateNonce"] = rev;
         data["packs"] = merged;
 
         string loader = PackExporter.Bootstrap();
         string adapter = PackExporter.Asset("theme_runtime.js");
 
-        bool changeBoot = !File.Exists(boot) || File.ReadAllText(boot) != loader;
-        bool changeRuntime = !File.Exists(runtime) || File.ReadAllText(runtime) != adapter;
+        bool changeBoot = ModePatchManager.ShouldUpdateLoaderScript(boot, loader);
+        bool changeRuntime = ModePatchManager.ShouldUpdateLoaderScript(runtime, adapter);
         bool loaderChanged = changeIndex || changeBoot || changeRuntime || old?["liveUpdates"]?.ToString() != "true";
 
         string backupDir = Path.Combine(backupRoot, "backups", $"CL{version}-{DateTime.Now:yyyyMMdd-HHmmss}-{rev[..8]}");
@@ -201,11 +234,18 @@ public static class PackInstaller
             string target = Path.Combine(mediaDir, hashed);
             if (File.Exists(target) && new FileInfo(target).Length == new FileInfo(srcPath).Length) continue;
             string temp = target + "." + rev + ".tmp";
-            File.Copy(srcPath, temp, true);
-            File.Move(temp, target, true);
+            try
+            {
+                File.Copy(srcPath, temp, true);
+                File.Move(temp, target, true);
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
         }
 
-        if (File.ReadAllText(index) != previousHtml)
+        if (changeIndex && File.ReadAllText(index) != previousHtml)
             throw new IOException("Steam 页面已更新，请重新导入。");
 
         if (changeBoot) EffectFiles.AtomicWrite(boot, loader);

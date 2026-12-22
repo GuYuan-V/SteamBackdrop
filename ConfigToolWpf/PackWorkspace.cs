@@ -33,7 +33,10 @@ public static class PackWorkspace
             foreach (var dir in Directory.GetDirectories(oldPacks))
             {
                 if (File.Exists(Path.Combine(dir, "config.json")))
-                    CopyPack(legacy, dir, Path.Combine(packs, Path.GetFileName(dir)));
+                {
+                    try { CopyPack(legacy, dir, Path.Combine(packs, Path.GetFileName(dir))); }
+                    catch (Exception ex) { AppLogger.Warn("Workspace", $"Skipped corrupt legacy pack dir={dir}", ex); }
+                }
             }
             string active = Path.Combine(legacy, "active.json");
             if (File.Exists(active))

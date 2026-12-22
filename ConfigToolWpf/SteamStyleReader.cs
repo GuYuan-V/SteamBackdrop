@@ -39,6 +39,11 @@ internal sealed class SteamStyleRule(string file, string[] scopes, SteamDeclarat
         foreach (var prop in properties)
         {
             string value = prop.Value.Trim().TrimEnd(';').TrimEnd();
+            // Avoid an unclosed block comment in a parsed value commenting out the rest of steam-overrides.css.
+            int openComment = value.LastIndexOf("/*", StringComparison.Ordinal);
+            if (openComment >= 0 && value.IndexOf("*/", openComment + 2, StringComparison.Ordinal) < 0)
+                value = value[..openComment].TrimEnd();
+            if (string.IsNullOrEmpty(value)) continue;
             css.Append(indent).Append(prop.Name).Append(": ").Append(value);
             if (important && !Regex.IsMatch(value, @"!\s*important(?:\s|/\*[\s\S]*?\*/)*$", RegexOptions.IgnoreCase))
                 css.Append(" !important");
@@ -71,9 +76,16 @@ internal static class SteamStyleReader
         foreach (string path in Directory.EnumerateFiles(dir, "*.css").Order(StringComparer.OrdinalIgnoreCase))
         {
             cancellation.ThrowIfCancellationRequested();
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            rules.AddRange(Parse(Path.GetFileName(path), reader.ReadToEnd(), cancellation));
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                rules.AddRange(Parse(Path.GetFileName(path), reader.ReadToEnd(), cancellation));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppLogger.Warn("Styles", $"Skipped unreadable CSS file={path}", ex);
+            }
         }
         return rules;
     }

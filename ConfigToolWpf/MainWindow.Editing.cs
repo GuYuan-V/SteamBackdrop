@@ -22,12 +22,30 @@ public partial class MainWindow
     {
         bool editable = !_publishing && _sync == null;
         DraftCommands.IsEnabled = DraftNameBar.IsEnabled = CmbPack.IsEnabled = editable;
+        if (_sync != null) DraftNameBar.Visibility = Visibility.Collapsed;
         BtnSteamFolder.IsEnabled = editable;
         BtnUninstall.IsEnabled = BtnImport.IsEnabled = editable;
-        BtnDeletePack.IsEnabled = CmbRunMode.IsEnabled = BtnApplyMode.IsEnabled = BtnCreateShortcut.IsEnabled = editable;
+        BtnDeletePack.IsEnabled = editable;
+        BtnSave.IsEnabled = BtnReset.IsEnabled = !_publishing;
+        CmbRunMode.IsEnabled = BtnApplyMode.IsEnabled = BtnCreateShortcut.IsEnabled = !_publishing;
+        InstallSyncBanner.Visibility = _sync != null ? Visibility.Visible : Visibility.Collapsed;
+        BtnStopSyncBanner.IsEnabled = !_publishing;
         BtnAbout.IsEnabled = !_publishing;
         ChkSync.IsEnabled = BtnExport.IsEnabled = !_publishing;
         ChkSync.IsChecked = _sync != null;
+
+        string? syncTip = _sync != null ? "请先关闭右上角「实时同步」后再操作" : null;
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(CmbPack, true);
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(BtnDraftMenu, true);
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(BtnImport, true);
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(BtnSteamFolder, true);
+        System.Windows.Controls.ToolTipService.SetShowOnDisabled(BtnUninstall, true);
+        CmbPack.ToolTip = syncTip ?? "切换当前编辑的本地草稿";
+        BtnDraftMenu.ToolTip = syncTip ?? "新建、复制、导入或删除草稿";
+        BtnImport.ToolTip = syncTip ?? "将当前草稿加入 Steam，保留其他已安装主题";
+        BtnSteamFolder.ToolTip = syncTip ?? "选择导出模板和快速导入目标";
+        BtnUninstall.ToolTip = syncTip ?? "移除 Steam 中的单个或全部美化包";
+
         _effects?.SetSyncStatus(_sync != null, _restartForClient != null, _publishing);
         _editTimer.IsEnabled = IsEditing || _sync != null;
         RefreshTemplateStatus();
@@ -43,12 +61,14 @@ public partial class MainWindow
 
     private void BtnNavInstall_Click(object sender, RoutedEventArgs e)
     {
-        // Leave the editor through the normal path so unsaved tabs are kept, then show the install page.
-        SwitchEditor(false);
+        EditorHost.Visibility = Visibility.Collapsed;
         AppearancePanel.Visibility = BtnReset.Visibility = Visibility.Collapsed;
         InstallPanel.Visibility = Visibility.Visible;
         StopPreviewVideo();
         SetActiveNav(BtnNavInstall);
+        BtnSave.Content = "保存草稿   Ctrl+S";
+        UpdateLiveFollowTimer();
+        UpdateEditingControls();
         RefreshTemplateStatus();
         RefreshModeStatus();
         RememberPage("install");
@@ -82,6 +102,7 @@ public partial class MainWindow
         bool prevInit = _isInitializing;
         _isInitializing = true;
         ChkUseLiveCapture.IsChecked = _prefs.useLiveCapture;
+        ChkFollowWindowSwitch.IsChecked = _prefs.followWindowSwitch;
         _isInitializing = prevInit;
         _prefsReady = true;
     }
@@ -102,11 +123,11 @@ public partial class MainWindow
         {
             if (_prefs.lastPage == "effects") SwitchEditor(true);
             else if (_prefs.lastPage == "install") BtnNavInstall_Click(this, new RoutedEventArgs());
-            var liveTask = ChkUseLiveCapture.IsChecked == true
-                ? RefreshLiveSteamPreviewAsync(allowAutoOpen: false)
-                : Task.CompletedTask;
+            // Finish resuming live sync first so Steam isn't mid-reload while capturing live preview.
             if (_prefs.autoSync && _sync == null && !_publishing) await StartImport(true, resume: true);
-            await liveTask;
+            UpdateLiveFollowTimer();
+            if (_prefs.lastPage == "appearance" && ChkUseLiveCapture.IsChecked == true)
+                await RefreshLiveSteamPreviewAsync(allowAutoOpen: false);
         }
         catch (Exception ex)
         {
@@ -180,7 +201,13 @@ public partial class MainWindow
         InstallPanel.Visibility = Visibility.Collapsed;
         SetActiveNav(editing ? BtnEffects : BtnAppearance);
         BtnSave.Content = editing ? "全部保存   Ctrl+S" : "保存草稿   Ctrl+S";
-        if (!editing) UpdatePreview();
+        if (!editing)
+        {
+            UpdatePreview(markEdited: false);
+            if (ChkUseLiveCapture.IsChecked == true && _capturedRealUi == null && !_liveAttempted)
+                _ = RefreshLiveSteamPreviewAsync(allowAutoOpen: false);
+        }
+        UpdateLiveFollowTimer();
         UpdateEditingControls();
         RememberPage(editing ? "effects" : "appearance");
     }
@@ -204,7 +231,7 @@ public partial class MainWindow
         if (Directory.Exists(dir)) paths.AddRange(Directory.EnumerateFiles(dir)
             .Where(file => Path.GetExtension(file).ToLowerInvariant() is ".css" or ".js").Order());
         foreach (string setting in new[] { _cfg.mainBackground, _cfg.storeBackground, _cfg.friendsBackground, _cfg.chatBackground,
-                     _cfg.loginBackground, _cfg.settingsBackground, _cfg.overlayBackground })
+                     _cfg.loginBackground, _cfg.loadingBackground, _cfg.loadingAnimMedia, _cfg.settingsBackground, _cfg.overlayBackground })
         {
             string path = PackExporter.ResolveMedia(_themeRootDir, _activePackDir, setting);
             if (path.Length > 0) paths.Add(path);
@@ -242,8 +269,9 @@ public partial class MainWindow
     private void BtnUninstall_Click(object sender, RoutedEventArgs e)
     {
         if (_sync != null || _publishing) return;
-        if (string.IsNullOrEmpty(_steamDir)) BtnChooseSteam_Click(sender, e);
-        if (string.IsNullOrEmpty(_steamDir)) return;
+        if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html")))
+            BtnChooseSteam_Click(sender, e);
+        if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html"))) return;
         if (new UninstallWindow(_steamDir, _themeRootDir) { Owner = this }.ShowDialog() == true)
             TxtStatus.Text = "已更新 Steam 中的美化包，本地草稿保留。";
     }
@@ -281,9 +309,15 @@ public partial class MainWindow
         TxtModeDesc.Text = ModeDescription(SelectedRunModeTag(), dllInstalled);
     }
 
+    private async void BtnStopSyncBanner_Click(object sender, RoutedEventArgs e)
+    {
+        await StopSync();
+        RememberSync();
+    }
+
     private async void BtnApplyMode_Click(object sender, RoutedEventArgs e)
     {
-        if (_sync != null || _publishing) return;
+        if (_publishing) return;
         if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html")))
         {
             BtnChooseSteam_Click(sender, e);
@@ -292,6 +326,7 @@ public partial class MainWindow
 
         string tag = SelectedRunModeTag();
         bool enableDll = tag == "dll";
+        bool wasSyncing = _sync != null;
         string targetDll = Path.Combine(_steamDir, "version.dll");
         if (enableDll && !ModePatchManager.HasAvailableVersionDll())
         {
@@ -301,10 +336,55 @@ public partial class MainWindow
             return;
         }
 
-        bool steamRunning = ModePatchManager.IsSteamRunning(_steamDir);
+        bool steamRunning = await Task.Run(() => ModePatchManager.IsSteamRunning(_steamDir));
+        bool needsDllUpdate = await Task.Run(() => ModePatchManager.NeedsDllUpdate(_steamDir, enableDll));
+        bool needsLoaderUpdate = await Task.Run(() => ModePatchManager.NeedsLoaderAssetsUpdate(_steamDir));
+        bool needsUpdate = needsDllUpdate || needsLoaderUpdate;
+        if (!needsUpdate)
+        {
+            if (steamRunning && _restartForClient != null)
+            {
+                var restartAnswer = System.Windows.MessageBox.Show(this,
+                    "当前 version.dll 与加载脚本已为最新版本，但检测到 Steam 尚未重启加载新文件。\n\n是否现在自动关闭并重启 Steam？",
+                    "重启 Steam 生效",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (restartAnswer == MessageBoxResult.Yes)
+                {
+                    _publishing = true;
+                    UpdateEditingControls();
+                    try
+                    {
+                        TxtStatus.Text = "正在关闭 Steam…";
+                        bool closed = await ModePatchManager.ShutdownSteamAsync(_steamDir);
+                        if (!closed)
+                        {
+                            TxtStatus.Text = "未能自动关闭 Steam，请手动右键托盘完全退出后再启动。";
+                            return;
+                        }
+                        TxtStatus.Text = "正在重新启动 Steam…";
+                        ModePatchManager.LaunchSteam(_steamDir, noVerifyFiles: !enableDll);
+                        _restartForClient = null;
+                        TxtStatus.Text = "已重启 Steam，最新美化脚本已生效。";
+                    }
+                    finally
+                    {
+                        _publishing = false;
+                        UpdateEditingControls();
+                    }
+                    RefreshModeStatus();
+                    return;
+                }
+            }
+            TxtStatus.Text = enableDll
+                ? "当前 Steam 已是方案 A（version.dll 与加载脚本均为最新版本），无需重复应用。如刚更新软件，请完整退出并重启一次 Steam。"
+                : "当前 Steam 已是方案 B（零 DLL，加载脚本为最新版本），无需重复应用。";
+            RefreshModeStatus();
+            return;
+        }
         string restartNote = steamRunning
             ? "检测到 Steam 正在运行，确认后将自动关闭 Steam、应用模式并重新启动 Steam（若正在游戏中请先保存进度或点「否」）。"
             : "切换完成后直接启动 Steam 即可生效。";
+        if (wasSyncing) restartNote += "\n（当前已开启实时同步，切换期间将自动暂停并在完成后恢复）";
         string title = enableDll ? "切换到方案 A（version.dll 模式）" : "切换到方案 B（零 DLL 补丁模式）";
         string body = enableDll
             ? $"将在 Steam 目录写入/更新 version.dll：\n{targetDll}\n\n" +
@@ -313,9 +393,17 @@ public partial class MainWindow
             : $"将备份并移除 Steam 目录中的 version.dll：\n{targetDll}\n\n" +
               "说明：方案 B（零 DLL 补丁模式）仅美化 Steam 客户端本地界面与全部下拉菜单，社区与商店保持 Steam 原版深色网页。\n\n" +
               restartNote + "\n\n继续吗？";
-        if (System.Windows.MessageBox.Show(this, body, title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-            return;
+        bool timerWasOn = _editTimer.IsEnabled;
+        _editTimer.IsEnabled = false;
+        MessageBoxResult confirm;
+        try { confirm = System.Windows.MessageBox.Show(this, body, title, MessageBoxButton.YesNo, MessageBoxImage.Question); }
+        finally { _editTimer.IsEnabled = timerWasOn && (IsEditing || _sync != null); }
+        if (confirm != MessageBoxResult.Yes || _publishing) return;
 
+        if (wasSyncing && !await StopSync()) return;
+
+        bool appliedOk = false;
+        string appliedStatus = "";
         _publishing = true;
         UpdateEditingControls();
         try
@@ -323,7 +411,14 @@ public partial class MainWindow
             if (steamRunning)
             {
                 TxtStatus.Text = "正在关闭 Steam…";
-                await ModePatchManager.ShutdownSteamAsync(_steamDir);
+                bool stopped = await ModePatchManager.ShutdownSteamAsync(_steamDir);
+                if (!stopped)
+                {
+                    TxtStatus.Text = "未能完全关闭 Steam，已取消切换以避免文件冲突。若 Steam 以管理员权限运行，请手动退出后再试。";
+                    System.Windows.MessageBox.Show(this, TxtStatus.Text, "请先退出 Steam",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
             }
 
             var applied = await Task.Run(() =>
@@ -333,6 +428,7 @@ public partial class MainWindow
             {
                 TxtStatus.Text = "正在重新启动 Steam…";
                 ModePatchManager.LaunchSteam(_steamDir, noVerifyFiles: !enableDll);
+                _restartForClient = null;
                 TxtStatus.Text = $"{applied.Note}，已自动重启 Steam。";
             }
             else
@@ -341,12 +437,16 @@ public partial class MainWindow
                     ? $"{applied.Note}。无需专用快捷方式，直接从官方 Steam 启动即可生效（含商店与社区）。"
                     : $"{applied.Note}。";
             }
+            appliedStatus = TxtStatus.Text;
+            appliedOk = true;
             RefreshModeStatus();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLogger.Warn("Mode", "ApplyRunMode blocked by locked Steam files", ex);
-            TxtStatus.Text = @"无法写入 Steam\version.dll：Steam 正在运行占用该文件。请先右键托盘完全退出 Steam，再点击一次「应用模式」。";
+            TxtStatus.Text = enableDll
+                ? @"无法写入 Steam\version.dll：Steam 正在运行占用该文件。请先右键托盘完全退出 Steam，再点击一次「应用模式」。"
+                : @"无法移除 Steam\version.dll：Steam 正在运行占用该文件。请先右键托盘完全退出 Steam，再点击一次「应用模式」。";
             System.Windows.MessageBox.Show(this, TxtStatus.Text, "请先退出 Steam",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -360,11 +460,22 @@ public partial class MainWindow
             _publishing = false;
             UpdateEditingControls();
         }
+
+        if (appliedOk && wasSyncing && _sync == null && !_publishing)
+        {
+            await StartImport(true, resume: true);
+            if (_sync != null) TxtStatus.Text = appliedStatus + " · 实时同步已恢复";
+            else RememberSync();
+        }
+        else if (!appliedOk && wasSyncing && _sync == null)
+        {
+            RememberSync();
+        }
     }
 
     private void BtnCreateShortcut_Click(object sender, RoutedEventArgs e)
     {
-        if (_sync != null || _publishing) return;
+        if (_publishing) return;
         if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steam.exe")))
         {
             BtnChooseSteam_Click(sender, e);
@@ -388,7 +499,7 @@ public partial class MainWindow
         new LogViewerWindow(_steamDir) { Owner = this }.ShowDialog();
     }
 
-    private void BtnAbout_Click(object sender, RoutedEventArgs e)
+    private async void BtnAbout_Click(object sender, RoutedEventArgs e)
     {
         CloseMenus();
         if (_publishing) return;
@@ -396,7 +507,22 @@ public partial class MainWindow
         about.ShowDialog();
         _availableUpdate = about.AvailableUpdate;
         SetUpdateBadge(_availableUpdate?.Version);
-        if (about.UpgradeLaunched) Close();
+        if (about.UpgradeLaunched && !string.IsNullOrEmpty(about.DownloadedInstallerPath))
+        {
+            // Flush and stop live sync cleanly BEFORE launching the NSIS installer so the exe isn't locked.
+            if (_sync != null && !await StopSync()) return;
+            if (!TrySaveDraft()) return;
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(about.DownloadedInstallerPath) { UseShellExecute = true });
+                Close();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Updater", "Failed to launch downloaded installer", ex);
+                TxtStatus.Text = $"启动安装程序失败：{ex.Message}";
+            }
+        }
     }
 
     private async Task CheckForUpdatesAsync(bool silent)
@@ -420,9 +546,10 @@ public partial class MainWindow
             SetUpdateBadge(latest.Version);
             TxtStatus.Text = $"发现新版本 v{latest.Version.ToString(3)}（当前 v{res.CurrentVersion.ToString(3)}），点击右上角「⋯ → 关于」可在线更新。";
         }
-        catch
+        catch (Exception ex)
         {
             // Silent startup check never interrupts editing.
+            AppLogger.Warn("Updater", "Silent startup update check failed", ex);
         }
         finally
         {
@@ -445,10 +572,12 @@ public partial class MainWindow
         try
         {
             if (_sync == null) return true;
+            ReadUiIntoConfig();
             if (SyncState(JsonSerializer.Serialize(_cfg)) != _syncedState)
                 await PublishDraft(_sync);
             if (_sync == null) return false;
             _sync = null;
+            _lastLiveFingerprint = "";
             UpdateEditingControls();
             TxtStatus.Text = "实时同步已关闭。Steam 保留最后一次导入的效果。";
             return true;
@@ -458,9 +587,11 @@ public partial class MainWindow
 
     private async Task StartImport(bool continuous, bool resume = false)
     {
+        if (_publishing) return;
         try
         {
-            if (string.IsNullOrEmpty(_steamDir) && !resume) BtnChooseSteam_Click(this, new RoutedEventArgs());
+            if ((string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html"))) && !resume)
+                BtnChooseSteam_Click(this, new RoutedEventArgs());
             if (string.IsNullOrEmpty(_steamDir) || !File.Exists(Path.Combine(_steamDir, "steamui", "index.html")))
             {
                 if (resume) TxtStatus.Text = "未找到 Steam 目录，已跳过自动开启实时同步。";
@@ -484,15 +615,26 @@ public partial class MainWindow
             string shortcutNote = dllMode || File.Exists(ModePatchManager.DefaultShortcutPath())
                 ? ""
                 : "\n若桌面缺少「Steam (美化版)」快捷方式，将自动创建（附带 -noverifyfiles）。";
-            if (!resume && System.Windows.MessageBox.Show(this,
-                $"将「{_activePackName}」导入 {_steamDir}，同名主题会更新，其他主题保留。{note}\n\n" +
-                scope + shortcutNote + "\n首次安装或升级后需重启一次 Steam。\n\n继续吗？",
-                installEntry ? "安装美化入口并导入？" : title, MessageBoxButton.YesNo,
-                installEntry ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (!resume)
+            {
+                bool timerWasOn = _editTimer.IsEnabled;
+                _editTimer.IsEnabled = false;
+                MessageBoxResult answer;
+                try
+                {
+                    answer = System.Windows.MessageBox.Show(this,
+                        $"将「{_activePackName}」导入 {_steamDir}，同名主题会更新，其他主题保留。{note}\n\n" +
+                        scope + shortcutNote + "\n首次安装或升级后需重启一次 Steam。\n\n继续吗？",
+                        installEntry ? "安装美化入口并导入？" : title, MessageBoxButton.YesNo,
+                        installEntry ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No);
+                }
+                finally { _editTimer.IsEnabled = timerWasOn && (IsEditing || _sync != null); }
+                if (answer != MessageBoxResult.Yes || _publishing) return;
+            }
             if (!TrySaveAll()) return;
             var session = new SteamImport(_steamDir, _themeRootDir, _activePackName, installEntry, activateOnSteam: true);
             if (continuous) _sync = session;
-            await PublishDraft(session);
+            await PublishDraft(session, isOneShotImport: !continuous);
             if (!resume && !dllMode &&
                 session.Backup.Length > 0 &&
                 File.Exists(Path.Combine(_steamDir, "steam.exe")) &&
@@ -506,13 +648,13 @@ public partial class MainWindow
                 catch { /* Non-fatal: user can also click 「创建桌面快捷方式」 manually. */ }
             }
         }
-        catch (Exception ex) { StopWithError(ex); }
+        catch (Exception ex) { StopWithError(ex, isOneShotImport: !continuous); }
         finally { UpdateEditingControls(); }
     }
 
-    private async Task PublishDraft(SteamImport session)
+    private async Task PublishDraft(SteamImport session, bool isOneShotImport = false)
     {
-        if (!TrySaveDraft()) { _sync = null; UpdateEditingControls(); return; }
+        if (!TrySaveDraft()) { _sync = null; RememberSync(); UpdateEditingControls(); return; }
         _publishing = true;
         UpdateEditingControls();
         try
@@ -520,14 +662,21 @@ public partial class MainWindow
             var snapshot = JsonSerializer.Deserialize<ThemeConfigData>(_savedState)!;
             _syncedState = SyncState(_savedState);
             bool first = session.Backup.Length == 0;
-            var running = first ? SteamWindowMirror.ClientStartTime(_steamDir) : null;
+            var running = SteamWindowMirror.ClientStartTime(_steamDir);
+            if (_restartForClient != null && running != _restartForClient) _restartForClient = null;
             await Task.Run(() => session.Publish(snapshot));
             if (first && session.LoaderChanged) _restartForClient = running;
+            _lastLiveFingerprint = "";
             TxtStatus.Text = _restartForClient != null
                 ? "已更新加载文件。请完整退出并重开一次 Steam，加载新菜单和效果。"
                 : $"已同步「{_activePackName}」  {DateTime.Now:HH:mm:ss}   ·   备份在 {session.Backup}";
+            if (ChkUseLiveCapture.IsChecked == true && AppearancePanel.Visibility == Visibility.Visible && WindowState != WindowState.Minimized)
+            {
+                _nextAutoLiveUtc = DateTime.UtcNow.AddMilliseconds(750);
+                UpdateLiveFollowTimer();
+            }
         }
-        catch (Exception ex) { StopWithError(ex); }
+        catch (Exception ex) { StopWithError(ex, isOneShotImport); }
         finally
         {
             _publishing = false;
@@ -535,12 +684,20 @@ public partial class MainWindow
         }
     }
 
-    private void StopWithError(Exception ex)
+    private void StopWithError(Exception ex, bool isOneShotImport = false)
     {
-        AppLogger.Error("Sync", "StopWithError triggered", ex);
-        _sync = null;
-        TxtStatus.Text = $"同步已停止：{ex.Message}";
+        AppLogger.Error("Sync", isOneShotImport ? "Quick import failed" : "StopWithError triggered", ex);
+        if (!isOneShotImport)
+        {
+            _sync = null;
+            RememberSync();
+        }
+        TxtStatus.Text = isOneShotImport ? $"导入失败：{ex.Message}" : $"同步已停止：{ex.Message}";
         _effects?.ShowSyncError(TxtStatus.Text);
         UpdateEditingControls();
+        if (isOneShotImport)
+        {
+            System.Windows.MessageBox.Show(this, ex.Message, "快速导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 }

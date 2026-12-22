@@ -17,9 +17,14 @@ if (-not $clang) {
 }
 $builtDll = Join-Path $buildTmp "version.dll"
 if ($clang -and ($Legacy -or -not (Test-Path -LiteralPath $builtDll))) {
-    Write-Host "Compiling version.dll (embedded & proxy loader)..." -ForegroundColor Cyan
+    $dllProj = Join-Path $root "ConfigToolWpf\ConfigToolWpf.csproj"
+    $dllVer = ([xml](Get-Content -LiteralPath $dllProj -Raw)).Project.PropertyGroup.Version
+    $dllUtc = [DateTime]::UtcNow.ToString("yyyyMMddHHmmss")
+    Write-Host "Compiling version.dll (v$dllVer, utc=$dllUtc)..." -ForegroundColor Cyan
     & $clang -std=c++20 -O2 -shared -static `
         -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN `
+        "-DSTEAMBACKDROP_DLL_VERSION=\`"$dllVer\`"" `
+        "-DSTEAMBACKDROP_DLL_BUILD_UTC=\`"$dllUtc\`"" `
         (Join-Path $src "version_proxy.S") `
         (Join-Path $src "dllmain.cpp") `
         (Join-Path $src "iat_hook.cpp") `

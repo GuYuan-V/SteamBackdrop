@@ -114,13 +114,13 @@ public sealed class SteamUninstall
         else
         {
             if (Names.Length < 2) throw new InvalidOperationException("仅剩一个主题，请使用「卸载全部美化」。");
-            int position = Array.IndexOf(Names, name);
+            int position = Array.FindIndex(Names, n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
             if (position < 0) throw new InvalidOperationException("请选择已安装的美化包。");
             var packs = catalog!["packs"]!.DeepClone().AsArray();
             string removed = packs[position]!.ToJsonString();
             packs.RemoveAt(position);
             string remaining = packs.ToJsonString();
-            var active = packs.FirstOrDefault(p => p!["name"]!.ToString() == catalog["defaultPack"]?.ToString()) ?? packs[0]!;
+            var active = packs.FirstOrDefault(p => string.Equals(p!["name"]!.ToString(), catalog["defaultPack"]?.ToString(), StringComparison.OrdinalIgnoreCase)) ?? packs[0]!;
             var next = active.DeepClone().AsObject();
             next["packs"] = packs;
             next["rev"] = rev;
@@ -129,9 +129,9 @@ public sealed class SteamUninstall
             next["liveUpdates"] = catalog["liveUpdates"]?.GetValue<bool>() ?? false;
             changes[bundle] = next.ToJsonString();
             changes[stamp] = JsonSerializer.Serialize(new { rev });
-            archive.RemoveAll(path => (!PackExporter.IsMedia(path) && !path.EndsWith(".css")) ||
-                !removed.Contains("/" + Path.GetFileName(path)) ||
-                remaining.Contains("/" + Path.GetFileName(path)));
+            archive.RemoveAll(path => (!PackExporter.IsMedia(path) && !path.EndsWith(".css", StringComparison.OrdinalIgnoreCase)) ||
+                !removed.Contains("/" + Path.GetFileName(path), StringComparison.OrdinalIgnoreCase) ||
+                remaining.Contains("/" + Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
         }
 
         string backup = Path.Combine(workspace, "backups", $"uninstall-{DateTime.Now:yyyyMMdd-HHmmss}-{rev[..8]}");
@@ -143,16 +143,38 @@ public sealed class SteamUninstall
         var written = new Stack<string>();
         try
         {
-            // Remove the entry first on full uninstall. Publish the marker last for a single pack.
-            foreach (var (path, text) in changes)
+            if (name == null)
             {
-                EffectFiles.AtomicWrite(path, text);
-                written.Push(path);
+                // Full uninstall: remove the entry first, then archive static files.
+                foreach (var (path, text) in changes)
+                {
+                    EffectFiles.AtomicWrite(path, text);
+                    written.Push(path);
+                }
+                foreach (var path in archive)
+                {
+                    File.Move(path, BackupPath(path));
+                    moved.Push(path);
+                }
             }
-            foreach (var path in archive)
+            else
             {
-                File.Move(path, BackupPath(path));
-                moved.Push(path);
+                // Single-pack uninstall: update bundle, archive unreferenced files, publish revision marker LAST.
+                if (changes.TryGetValue(bundle, out var bundleText))
+                {
+                    EffectFiles.AtomicWrite(bundle, bundleText);
+                    written.Push(bundle);
+                }
+                foreach (var path in archive)
+                {
+                    File.Move(path, BackupPath(path));
+                    moved.Push(path);
+                }
+                if (changes.TryGetValue(stamp, out var stampText))
+                {
+                    EffectFiles.AtomicWrite(stamp, stampText);
+                    written.Push(stamp);
+                }
             }
         }
         catch (Exception ex)
@@ -162,7 +184,7 @@ public sealed class SteamUninstall
                 foreach (var path in moved) File.Move(BackupPath(path), path);
                 foreach (var path in written)
                 {
-                    if (File.Exists(BackupPath(path))) File.Copy(BackupPath(path), path, true);
+                    if (File.Exists(BackupPath(path))) EffectFiles.AtomicWrite(path, File.ReadAllText(BackupPath(path)));
                     else File.Move(path, BackupPath(path) + ".unused");
                 }
             }

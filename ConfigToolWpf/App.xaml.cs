@@ -24,7 +24,7 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
         try
         {
-            string mode = e.Args.FirstOrDefault() == "--uninstall"
+            string mode = ModePatchManager.ParseUninstallArgs(e.Args, "").IsUninstall
                 ? "uninstall"
                 : e.Args.FirstOrDefault() == "--pack-installer" || File.Exists(Path.Combine(AppContext.BaseDirectory, "steamui", "steam_mh_static", "bundle.json"))
                     ? "pack-installer"
@@ -33,12 +33,35 @@ public partial class App : System.Windows.Application
                 AppLogger.SetActiveLogFileName("installer.log");
             AppLogger.Info("App", $"Startup v{AppUpdater.CurrentVersion().ToString(3)} mode={mode} args=[{string.Join(" ", e.Args)}] baseDir={AppContext.BaseDirectory}");
 
-            if (e.Args.FirstOrDefault() == "--uninstall")
+            string fallbackSteam = ModePatchManager.DetectSteamDir(AppContext.BaseDirectory);
+            if (string.Equals(e.Args.FirstOrDefault(), "--uninstall-steam-all", StringComparison.OrdinalIgnoreCase))
             {
-                var target = e.Args.Length == 2 ? e.Args[1] : ModePatchManager.DetectSteamDir(AppContext.BaseDirectory);
+                bool ok = false;
+                try
+                {
+                    string targetSteam = e.Args.Length >= 2 && !string.IsNullOrWhiteSpace(e.Args[1]) ? e.Args[1] : fallbackSteam;
+                    var ws = Path.Combine(Environment.GetFolderPath(
+                        Environment.SpecialFolder.LocalApplicationData), "SteamBackdrop");
+                    ok = ModePatchManager.UninstallAllSteamArtifacts(targetSteam, ws);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Error("Uninstall", "Headless --uninstall-steam-all failed", ex);
+                }
+                Shutdown(ok ? 0 : 1);
+                return;
+            }
+            var uninstallReq = ModePatchManager.ParseUninstallArgs(e.Args, fallbackSteam);
+            if (uninstallReq.IsUninstall)
+            {
                 var workspace = Path.Combine(Environment.GetFolderPath(
                     Environment.SpecialFolder.LocalApplicationData), "SteamBackdrop");
-                var dialog = new UninstallWindow(target, workspace);
+                var dialog = new UninstallWindow(uninstallReq.SteamDir, workspace, uninstallReq.PreselectPack)
+                {
+                    ShowInTaskbar = true,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
+                dialog.Loaded += (_, _) => dialog.Activate();
                 MainWindow = dialog;
                 dialog.ShowDialog();
                 return;
@@ -56,6 +79,8 @@ public partial class App : System.Windows.Application
                 MainWindow.Show();
                 return;
             }
+            try { ModePatchManager.RegisterUriProtocol(); }
+            catch (Exception regEx) { AppLogger.Warn("App", "RegisterUriProtocol failed", regEx); }
             MainWindow = new MainWindow();
             MainWindow.Show();
         }

@@ -172,7 +172,11 @@
       get('child').disabled = index === 0;
       const isStore = doc.documentElement.classList.contains('smh-store');
       const rawSel = selectorFor(el);
-      const finalSel = isStore && !rawSel.startsWith('html.smh-enabled') ? 'html.smh-enabled.smh-store ' + rawSel : rawSel;
+      const finalSel = isStore && !rawSel.startsWith('html.smh-enabled')
+        ? (/^html(?=[.#:\s>\[,]|$)/i.test(rawSel)
+            ? rawSel.replace(/^html/i, 'html.smh-enabled.smh-store')
+            : 'html.smh-enabled.smh-store ' + rawSel)
+        : rawSel;
       get('selector').value = finalSel;
       // Keep the selector in the text area too, so Ctrl+C still copies a complete rule.
       const values = declarations(w.getComputedStyle(el), properties);
@@ -234,7 +238,7 @@
     get('again').onclick = () => start(windows);
     get('close').onclick = get('cancel').onclick = () => stop();
     w.addEventListener('keydown', event => {
-      if (event.key === 'F2' && panel.hidden && lastHover) {
+      if (event.key === 'F2' && panel.hidden && lastHover && lastHover.isConnected) {
         event.preventDefault();
         event.stopImmediatePropagation();
         selectTarget(lastHover, lastHover.getBoundingClientRect().left, 'F2');

@@ -189,19 +189,55 @@ public static class PackExporter
         var friends = string.IsNullOrWhiteSpace(cfg.friendsBackground) ? main : Slot(cfg.friendsBackground);
         var chat = string.IsNullOrWhiteSpace(cfg.chatBackground) ? friends : Slot(cfg.chatBackground);
         var login = string.IsNullOrWhiteSpace(cfg.loginBackground) ? main : Slot(cfg.loginBackground);
+        var loading = string.IsNullOrWhiteSpace(cfg.loadingBackground) ? login : Slot(cfg.loadingBackground);
         var settings = string.IsNullOrWhiteSpace(cfg.settingsBackground) ? main : Slot(cfg.settingsBackground);
         var overlay = string.IsNullOrWhiteSpace(cfg.overlayBackground) ? main : Slot(cfg.overlayBackground);
+
+        string animUrl = "";
+        bool animIsVideo = false;
+        if (!cfg.overridesOnly &&
+            string.Equals(cfg.loadingAnimType, "custom", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(cfg.loadingAnimMedia))
+        {
+            string animSrc = ResolveMedia(root, dir, cfg.loadingAnimMedia);
+            if (!string.IsNullOrEmpty(animSrc))
+            {
+                string animExt = Path.GetExtension(animSrc).ToLowerInvariant();
+                animIsVideo = VideoExts.Contains(animExt);
+                animUrl = $"https://steamloopback.host/steam_mh_static/media/{mediaName(animSrc)}";
+            }
+        }
+
+        Dictionary<string, List<ViewportScrim>>? scrimsOut = null;
+        if (!cfg.overridesOnly && cfg.pageScrims != null)
+        {
+            var filtered = cfg.pageScrims
+                .Where(kv => kv.Value != null && kv.Value.Count > 0)
+                .ToDictionary(kv => kv.Key.ToLowerInvariant(), kv => kv.Value);
+            if (filtered.Count > 0) scrimsOut = filtered;
+        }
+
         string theme = Path.Combine(dir, "theme.css");
         var effects = EffectFiles.Load(dir);
         return JsonSerializer.SerializeToNode(new {
             name, cfg.themeFriends, cfg.themeStore, cfg.overridesOnly, styleFile = StylePath(name), cfg.bgPosition,
             hideWhatsNew = !cfg.overridesOnly && cfg.hideWhatsNew,
             transparentSidebar = !cfg.overridesOnly && cfg.transparentSidebar,
-            varsCss = cfg.overridesOnly ? "" : BuildVariablesCss(cfg, main.Css, friends.Css, chat.Css, login.Css, settings.Css, overlay.Css, store.Css),
+            varsCss = cfg.overridesOnly ? "" : BuildVariablesCss(cfg, main.Css, friends.Css, chat.Css, login.Css, settings.Css, overlay.Css, store.Css, loading.Css),
             themeCss = cfg.overridesOnly ? "" : File.Exists(theme) ? File.ReadAllText(theme) : Asset("theme.css"),
             customCss = EffectFiles.Css(effects), effectsHtml = EffectFiles.Frame(effects),
-            videos = new { main = main.Video, friends = friends.Video, chat = chat.Video,
-                           login = login.Video, settings = settings.Video, overlay = overlay.Video }
+            scrims = scrimsOut,
+            loadingAnim = cfg.overridesOnly ? null : new {
+                type = string.IsNullOrWhiteSpace(cfg.loadingAnimType) ? "default" : cfg.loadingAnimType.ToLowerInvariant(),
+                url = animUrl,
+                isVideo = animIsVideo,
+                sizePx = Math.Clamp(cfg.loadingAnimSizePx, 32, 240),
+                speedMs = Math.Clamp(cfg.loadingAnimSpeedMs, 400, 3000),
+                color = cfg.EffectiveLoadingAnimColor(),
+                global = cfg.loadingAnimGlobal
+            },
+            videos = new { main = main.Video, store = store.Video, friends = friends.Video, chat = chat.Video,
+                           login = login.Video, loading = loading.Video, settings = settings.Video, overlay = overlay.Video }
         })!.AsObject();
     }
 
@@ -225,15 +261,70 @@ public static class PackExporter
         }
     }
 
-    internal static string BuildVariablesCss(
-        ThemeConfigData cfg, string mainBg, string frBg, string chBg, string lgBg, string stBg, string ovBg, string storeBg = "none")
+    public static string BuildVariablesCss(
+        ThemeConfigData cfg, string mainBg, string frBg, string chBg, string lgBg, string stBg, string ovBg, string storeBg = "none", string loadingBg = "none")
     {
+        static string FmtAlpha(int pct) => (Math.Clamp(pct, 0, 100) / 100.0).ToString("0.00", CultureInfo.InvariantCulture);
+        static string FmtScale(int blurPx) => blurPx > 0 ? "1.04" : "1";
+        static string FmtBgFilter(int blurPx) => blurPx > 0 ? $"blur({blurPx}px)" : "none";
+        static string FmtBgTransform(int blurPx) => blurPx > 0 ? "scale(1.04)" : "none";
+        static string FmtBackdrop(int blurPx, int saturatePct) => blurPx > 0 ? $"blur({blurPx}px) saturate({saturatePct}%)" : "none";
+
         string rgb = HexToRgbTuple(cfg.accentColor);
-        double ga = Math.Clamp(cfg.globalDarkness, 0, 85) / 100.0;
-        double sa = Math.Clamp(cfg.sidebarOpacity, 0, 90) / 100.0;
-        double ma = Math.Clamp(cfg.mainContentDarkness, 0, 90) / 100.0;
-        double sta = Math.Clamp(cfg.storeOpacity, 0, 95) / 100.0;
-        double ha = Math.Min(0.88, (Math.Clamp(cfg.sidebarOpacity, 0, 90) + 16) / 100.0);
+        int gd = Math.Clamp(cfg.globalDarkness, 0, 85);
+        int mainBgBlur = Math.Clamp(cfg.mainBgBlurPx, 0, 20);
+        int sa = Math.Clamp(cfg.sidebarOpacity, 0, 90);
+        int glBlur = Math.Clamp(cfg.gameListBlurPx, 0, 30);
+        int ma = Math.Clamp(cfg.mainContentDarkness, 0, 90);
+        int mcBlur = Math.Clamp(cfg.mainContentBlurPx, 0, 30);
+        int ha = cfg.EffectiveHeaderOpacity();
+        int hBlur = cfg.EffectiveHeaderBlurPx();
+        int borderPct = Math.Clamp(cfg.borderGlowOpacity, 0, 100);
+        int radius = Math.Clamp(cfg.panelRadiusPx, 0, 16);
+
+        int storeBgDark = cfg.EffectiveStoreBgDarkness();
+        int storeBgBlur = cfg.EffectiveStoreBgBlurPx();
+        int storeHeaderAlpha = cfg.EffectiveStoreHeaderOpacity();
+        int storeAlpha = Math.Clamp(cfg.storeOpacity, 0, 95);
+        int storeBlur = cfg.EffectiveStoreBlurPx();
+
+        int frBgDark = cfg.EffectiveFriendsBgDarkness();
+        int frBgBlur = cfg.EffectiveFriendsBgBlurPx();
+        int frHeaderAlpha = cfg.EffectiveFriendsHeaderOpacity();
+        int frPanelAlpha = cfg.EffectiveFriendsPanelOpacity();
+        int frBlur = cfg.EffectiveFriendsBlurPx();
+
+        int chBgDark = cfg.EffectiveChatBgDarkness();
+        int chBgBlur = cfg.EffectiveChatBgBlurPx();
+        int chHeaderAlpha = cfg.EffectiveChatHeaderOpacity();
+        int chPanelAlpha = cfg.EffectiveChatPanelOpacity();
+        int chBlur = cfg.EffectiveChatBlurPx();
+        int chInputAlpha = cfg.EffectiveChatInputOpacity();
+        int chMsgAlpha = cfg.EffectiveChatMsgOpacity();
+        int chMsgBlur = cfg.EffectiveChatMsgBlurPx();
+
+        int lgBgDark = cfg.EffectiveLoginBgDarkness();
+        int lgBgBlur = cfg.EffectiveLoginBgBlurPx();
+        int lgPanelAlpha = cfg.EffectiveLoginPanelOpacity();
+        int lgPanelBlur = cfg.EffectiveLoginPanelBlurPx();
+        int lgInputAlpha = cfg.EffectiveLoginInputOpacity();
+        int ldBgDark = cfg.EffectiveLoadingBgDarkness();
+        int ldBgBlur = cfg.EffectiveLoadingBgBlurPx();
+        int loaderSize = Math.Clamp(cfg.loadingAnimSizePx, 32, 240);
+        int loaderSpeed = Math.Clamp(cfg.loadingAnimSpeedMs, 400, 3000);
+        string loaderColor = cfg.EffectiveLoadingAnimColor();
+
+        int stBgDark = cfg.EffectiveSettingsBgDarkness();
+        int stBgBlur = cfg.EffectiveSettingsBgBlurPx();
+        int stSidebarAlpha = cfg.EffectiveSettingsSidebarOpacity();
+        int stPanelAlpha = cfg.EffectiveSettingsPanelOpacity();
+        int stBlur = cfg.EffectiveSettingsBlurPx();
+
+        int ovBgDark = cfg.EffectiveOverlayBgDarkness();
+        int ovBgBlur = cfg.EffectiveOverlayBgBlurPx();
+        int ovPanelAlpha = cfg.EffectiveOverlayPanelOpacity();
+        int ovBlur = cfg.EffectiveOverlayBlurPx();
+        int ovBarAlpha = cfg.EffectiveOverlayBarOpacity();
 
         return
             ":root {\n" +
@@ -242,21 +333,139 @@ public static class PackExporter
             $"  --smh-bg-friends: {frBg};\n" +
             $"  --smh-bg-chat: {chBg};\n" +
             $"  --smh-bg-login: {lgBg};\n" +
+            $"  --smh-bg-loading: {loadingBg};\n" +
             $"  --smh-bg-settings: {stBg};\n" +
             $"  --smh-bg-overlay: {ovBg};\n" +
             $"  --smh-bg-position: {(string.IsNullOrWhiteSpace(cfg.bgPosition) ? "center center" : cfg.bgPosition)};\n" +
             $"  --smh-accent: {cfg.accentColor};\n" +
             $"  --smh-accent-hover: {cfg.accentHover};\n" +
             $"  --smh-accent-rgb: {rgb};\n" +
-            $"  --smh-global-alpha: {ga.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
-            $"  --smh-sidebar-alpha: {sa.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
-            $"  --smh-maincontent-alpha: {ma.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
-            $"  --smh-store-alpha: {sta.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
-            $"  --smh-header-alpha: {ha.ToString("0.00", CultureInfo.InvariantCulture)};\n" +
-            $"  --smh-gamelist-blur: {Math.Clamp(cfg.gameListBlurPx, 0, 30)}px;\n" +
-            $"  --smh-maincontent-blur: {Math.Clamp(cfg.mainContentBlurPx, 0, 30)}px;\n" +
+            $"  --smh-global-alpha: {FmtAlpha(gd)};\n" +
+            $"  --smh-page-scrim: {FmtAlpha(gd)};\n" +
+            $"  --smh-page-bg-blur: {mainBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(mainBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(mainBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(mainBgBlur)};\n" +
+            $"  --smh-sidebar-alpha: {FmtAlpha(sa)};\n" +
+            $"  --smh-maincontent-alpha: {FmtAlpha(ma)};\n" +
+            $"  --smh-store-header-alpha: {FmtAlpha(storeHeaderAlpha)};\n" +
+            $"  --smh-store-alpha: {FmtAlpha(storeAlpha)};\n" +
+            $"  --smh-store-blur: {storeBlur}px;\n" +
+            $"  --smh-header-alpha: {FmtAlpha(ha)};\n" +
+            $"  --smh-header-blur: {hBlur}px;\n" +
+            $"  --smh-header-backdrop: {FmtBackdrop(hBlur, 118)};\n" +
+            $"  --smh-gamelist-blur: {glBlur}px;\n" +
+            $"  --smh-gamelist-backdrop: {FmtBackdrop(glBlur, 118)};\n" +
+            $"  --smh-maincontent-blur: {mcBlur}px;\n" +
+            $"  --smh-maincontent-backdrop: {FmtBackdrop(mcBlur, 120)};\n" +
+            $"  --smh-login-panel-backdrop: {FmtBackdrop(lgPanelBlur, 115)};\n" +
+            $"  --smh-border-alpha: {FmtAlpha(borderPct)};\n" +
+            $"  --smh-radius: {radius}px;\n" +
+            $"  --smh-input-alpha: {FmtAlpha(52)};\n" +
+            $"  --smh-chat-msg-alpha: {FmtAlpha(chMsgAlpha)};\n" +
+            $"  --smh-chat-msg-blur: {chMsgBlur}px;\n" +
+            $"  --smh-chat-msg-backdrop: {FmtBackdrop(chMsgBlur, 120)};\n" +
             $"  --smh-font-family: {cfg.fontFamily};\n" +
             $"  --smh-font-size: {Math.Clamp(cfg.fontSize, 11, 20)}px;\n" +
+            $"  --smh-loader-size: {loaderSize}px;\n" +
+            $"  --smh-loader-speed: {loaderSpeed}ms;\n" +
+            $"  --smh-loader-color: {loaderColor};\n" +
+            "}\n" +
+            "html.smh-main {\n" +
+            $"  --smh-page-scrim: {FmtAlpha(gd)};\n" +
+            $"  --smh-page-bg-blur: {mainBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(mainBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(mainBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(mainBgBlur)};\n" +
+            $"  --smh-header-alpha: {FmtAlpha(ha)};\n" +
+            $"  --smh-header-blur: {hBlur}px;\n" +
+            $"  --smh-header-backdrop: {FmtBackdrop(hBlur, 118)};\n" +
+            $"  --smh-sidebar-alpha: {FmtAlpha(sa)};\n" +
+            $"  --smh-gamelist-blur: {glBlur}px;\n" +
+            $"  --smh-gamelist-backdrop: {FmtBackdrop(glBlur, 118)};\n" +
+            $"  --smh-maincontent-alpha: {FmtAlpha(ma)};\n" +
+            $"  --smh-maincontent-blur: {mcBlur}px;\n" +
+            $"  --smh-maincontent-backdrop: {FmtBackdrop(mcBlur, 120)};\n" +
+            "}\n" +
+            "html.smh-store {\n" +
+            $"  --smh-page-scrim: {FmtAlpha(storeBgDark)};\n" +
+            $"  --smh-page-bg-blur: {storeBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(storeBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(storeBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(storeBgBlur)};\n" +
+            $"  --smh-store-header-alpha: {FmtAlpha(storeHeaderAlpha)};\n" +
+            $"  --smh-store-alpha: {FmtAlpha(storeAlpha)};\n" +
+            $"  --smh-store-blur: {storeBlur}px;\n" +
+            "}\n" +
+            "html.smh-friends {\n" +
+            $"  --smh-page-scrim: {FmtAlpha(frBgDark)};\n" +
+            $"  --smh-page-bg-blur: {frBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(frBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(frBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(frBgBlur)};\n" +
+            $"  --smh-header-alpha: {FmtAlpha(frHeaderAlpha)};\n" +
+            $"  --smh-maincontent-alpha: {FmtAlpha(frPanelAlpha)};\n" +
+            $"  --smh-maincontent-blur: {frBlur}px;\n" +
+            $"  --smh-maincontent-backdrop: {FmtBackdrop(frBlur, 120)};\n" +
+            $"  --smh-chat-msg-alpha: {FmtAlpha(chMsgAlpha)};\n" +
+            $"  --smh-chat-msg-blur: {chMsgBlur}px;\n" +
+            $"  --smh-chat-msg-backdrop: {FmtBackdrop(chMsgBlur, 120)};\n" +
+            "}\n" +
+            "html.smh-chat {\n" +
+            $"  --smh-page-scrim: {FmtAlpha(chBgDark)};\n" +
+            $"  --smh-page-bg-blur: {chBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(chBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(chBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(chBgBlur)};\n" +
+            $"  --smh-header-alpha: {FmtAlpha(chHeaderAlpha)};\n" +
+            $"  --smh-header-backdrop: {FmtBackdrop(chBlur, 118)};\n" +
+            $"  --smh-maincontent-alpha: {FmtAlpha(chPanelAlpha)};\n" +
+            $"  --smh-maincontent-blur: {chBlur}px;\n" +
+            $"  --smh-maincontent-backdrop: {FmtBackdrop(chBlur, 120)};\n" +
+            $"  --smh-input-alpha: {FmtAlpha(chInputAlpha)};\n" +
+            $"  --smh-chat-msg-alpha: {FmtAlpha(chMsgAlpha)};\n" +
+            $"  --smh-chat-msg-blur: {chMsgBlur}px;\n" +
+            $"  --smh-chat-msg-backdrop: {FmtBackdrop(chMsgBlur, 120)};\n" +
+            "}\n" +
+            "html.smh-login {\n" +
+            $"  --smh-page-scrim: {FmtAlpha(lgBgDark)};\n" +
+            $"  --smh-page-bg-blur: {lgBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(lgBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(lgBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(lgBgBlur)};\n" +
+            $"  --smh-login-panel-alpha: {FmtAlpha(lgPanelAlpha)};\n" +
+            $"  --smh-login-panel-blur: {lgPanelBlur}px;\n" +
+            $"  --smh-login-panel-backdrop: {FmtBackdrop(lgPanelBlur, 115)};\n" +
+            $"  --smh-input-alpha: {FmtAlpha(lgInputAlpha)};\n" +
+            "}\n" +
+            "html.smh-loading-active {\n" +
+            $"  --smh-page-scrim: {FmtAlpha(ldBgDark)};\n" +
+            $"  --smh-page-bg-blur: {ldBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(ldBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(ldBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(ldBgBlur)};\n" +
+            "}\n" +
+            "html.smh-settings {\n" +
+            $"  --smh-page-scrim: {FmtAlpha(stBgDark)};\n" +
+            $"  --smh-page-bg-blur: {stBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(stBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(stBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(stBgBlur)};\n" +
+            $"  --smh-sidebar-alpha: {FmtAlpha(stSidebarAlpha)};\n" +
+            $"  --smh-maincontent-alpha: {FmtAlpha(stPanelAlpha)};\n" +
+            $"  --smh-maincontent-blur: {stBlur}px;\n" +
+            $"  --smh-maincontent-backdrop: {FmtBackdrop(stBlur, 120)};\n" +
+            "}\n" +
+            "html.smh-overlay {\n" +
+            $"  --smh-page-scrim: {FmtAlpha(ovBgDark)};\n" +
+            $"  --smh-page-bg-blur: {ovBgBlur}px;\n" +
+            $"  --smh-page-bg-scale: {FmtScale(ovBgBlur)};\n" +
+            $"  --smh-page-bg-filter: {FmtBgFilter(ovBgBlur)};\n" +
+            $"  --smh-page-bg-transform: {FmtBgTransform(ovBgBlur)};\n" +
+            $"  --smh-header-alpha: {FmtAlpha(ovBarAlpha)};\n" +
+            $"  --smh-maincontent-alpha: {FmtAlpha(ovPanelAlpha)};\n" +
+            $"  --smh-maincontent-blur: {ovBlur}px;\n" +
+            $"  --smh-maincontent-backdrop: {FmtBackdrop(ovBlur, 120)};\n" +
             "}\n";
     }
 

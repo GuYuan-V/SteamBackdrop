@@ -528,6 +528,11 @@ class Exports
         Check(((FrameworkElement)editor.FindName("InstallPanel")).Visibility == Visibility.Visible &&
             ((FrameworkElement)editor.FindName("AppearancePanel")).Visibility == Visibility.Collapsed,
             "Install & mode navigation must show only the install page");
+        Check(((UIElement)editor.FindName("CmbRunMode")).IsEnabled &&
+            ((UIElement)editor.FindName("BtnApplyMode")).IsEnabled &&
+            ((UIElement)editor.FindName("BtnCreateShortcut")).IsEnabled &&
+            editor.FindName("InstallSyncBanner") is Border,
+            "Install page must keep mode switching and shortcut creation enabled and expose sync banner");
         Render(editor, Path.Combine(temp, "editor-install.png"));
         ((Button)editor.FindName("BtnAppearance")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(((FrameworkElement)editor.FindName("AppearancePanel")).Visibility == Visibility.Visible &&
@@ -556,6 +561,12 @@ class Exports
         Check(PackExporter.ReadConfig(Path.Combine(root, "packs", primary)).globalDarkness == 47, "Save before switching");
         var dialog = new ExportWindow(list.Items.Cast<string>(), primary);
         Render(dialog, Path.Combine(temp, "export.png"));
+        // Verify underscores in draft names are preserved via TextBlock (not stripped as AccessText).
+        var underscoreDlg = new ExportWindow(["my_theme_pack", "other_pack"], "my_theme_pack");
+        var firstBox = ((StackPanel)underscoreDlg.FindName("Choices")).Children.OfType<CheckBox>().First();
+        Check(firstBox.Content is TextBlock tb && tb.Text.Contains("my_theme_pack"),
+            "ExportWindow must preserve underscores in draft names");
+        underscoreDlg.Close();
         Check(dialog.SelectedPacks.SequenceEqual(new[] { primary }), "Only current draft initially");
         var boxes = ((StackPanel)dialog.FindName("Choices")).Children.OfType<CheckBox>().ToList();
         boxes.Single(b => (string)b.Tag == second).IsChecked = true;
@@ -597,7 +608,8 @@ class Exports
         Check(effects.IndexOf("01-start") < effects.IndexOf("02-end") && !effects.Contains("not the embedded script"), "Ordered scripts");
         var videos = packs[1].GetProperty("videos");
         Check(videos.GetProperty("friends").GetString() == "" && videos.GetProperty("chat").GetString() == "", "Image overrides video");
-        Check(videos.GetProperty("login").GetString().Contains(".mp4?"), "Login inherits main video");
+        Check(videos.GetProperty("login").GetString().Contains(".mp4?") && videos.GetProperty("store").GetString().Contains(".mp4?"),
+            "Login and store inherit main video");
         Check(!json.Contains("private") && !json.Contains(temp) && Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length == 10, "Unexpected files");
         Check(File.ReadAllText(Path.Combine(assets, "theme_runtime.js")) == PackExporter.Asset("theme_runtime.js"), "Embedded runtime");
         string reexport = ModePatchManager.ReadTemplate(folder, "new").Html;
@@ -687,19 +699,42 @@ class Exports
         Check(Directory.GetFiles(Path.Combine(mergeTarget, "steamui", "steam_mh_static", "media"), "live-*.svg").Length >= 1,
             "Installer must copy referenced media into Steam");
 
-        // 方案 A (version.dll present): both SteamImport and PackInstaller must leave steamui\index.html untouched.
+        // 方案 A (version.dll present): both SteamImport and PackInstaller must leave steamui\index.html untouched,
+        // even when index.html contains an extra non-stock <script> tag.
         string dllSteam = Path.Combine(temp, "DllModeSteam");
         Directory.CreateDirectory(Path.Combine(dllSteam, "steamui"));
-        File.WriteAllText(Path.Combine(dllSteam, "steamui", "index.html"), template);
+        string customIndexHtml = template.Replace("</body>", "<script src=\"/third-party.js\"></script></body>");
+        File.WriteAllText(Path.Combine(dllSteam, "steamui", "index.html"), customIndexHtml);
         File.WriteAllText(Path.Combine(dllSteam, "version.dll"), "DLL-stub");
         new SteamImport(dllSteam, root, primary, installEntry: false).Publish(new ThemeConfigData());
-        Check(File.ReadAllText(Path.Combine(dllSteam, "steamui", "index.html")) == template &&
+        Check(File.ReadAllText(Path.Combine(dllSteam, "steamui", "index.html")) == customIndexHtml &&
             !ModePatchManager.HasEntry(dllSteam),
-            "SteamImport in 方案 A must not modify steamui\\index.html");
+            "SteamImport in 方案 A must not modify or reject non-stock steamui\\index.html");
         PackInstaller.InstallFromFolder(withInstaller, dllSteam, Path.Combine(temp, "DllBackups"), patchIndex: false);
-        Check(File.ReadAllText(Path.Combine(dllSteam, "steamui", "index.html")) == template &&
+        Check(File.ReadAllText(Path.Combine(dllSteam, "steamui", "index.html")) == customIndexHtml &&
             !ModePatchManager.HasEntry(dllSteam),
-            "PackInstaller in 方案 A must not modify steamui\\index.html");
+            "PackInstaller in 方案 A must not modify or reject non-stock steamui\\index.html");
+        using (var dllBundle = JsonDocument.Parse(File.ReadAllText(Path.Combine(dllSteam, "steamui", "steam_mh_static", "bundle.json"))))
+        {
+            Check(dllBundle.RootElement.TryGetProperty("activateNonce", out var nonceEl) &&
+                !string.IsNullOrEmpty(nonceEl.GetString()),
+                "PackInstaller must emit activateNonce so installed pack activates immediately");
+        }
+
+        // PackInstaller must reject duplicate pack names and neutralize styleFile traversal.
+        string badPkg = Path.Combine(temp, "BadPkg");
+        string badBundleDir = Directory.CreateDirectory(Path.Combine(badPkg, "steamui", "steam_mh_static")).FullName;
+        File.WriteAllText(Path.Combine(badBundleDir, "bundle.json"),
+            """{"defaultPack":"Dup","packs":[{"name":"Dup","varsCss":"","themeCss":"","customCss":""},{"name":"Dup","varsCss":"","themeCss":"","customCss":""}]}""");
+        Reject(() => PackInstaller.InspectPackage(badPkg));
+        string travPkg = Path.Combine(temp, "TravPkg");
+        string travBundleDir = Directory.CreateDirectory(Path.Combine(travPkg, "steamui", "steam_mh_static")).FullName;
+        File.WriteAllText(Path.Combine(travBundleDir, "bundle.json"),
+            """{"defaultPack":"Safe","packs":[{"name":"Safe","styleFile":"../../escape.css","varsCss":"","themeCss":"","customCss":".safe{}"}]}""");
+        PackInstaller.InstallFromFolder(travPkg, dllSteam, Path.Combine(temp, "DllBackups"), patchIndex: false);
+        Check(!File.Exists(Path.Combine(dllSteam, "steamui", "escape.css")) &&
+            !File.Exists(Path.Combine(dllSteam, "escape.css")),
+            "PackInstaller must sanitize styleFile traversal paths");
 
         // Full 0-DLL -> DLL -> 0-DLL round-trip + stale bootstrap.js upgrade.
         string staleBootPath = Path.Combine(withInstaller, "steamui", "steam_mh_static", "bootstrap.js");
@@ -728,6 +763,18 @@ class Exports
         var repeatA = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: true, bundledDll);
         Check(!repeatA.Changed && !repeatA.NeedsRestart,
             "Re-applying identical 方案 A version.dll should be a no-op");
+        string mergeRuntimePath = Path.Combine(mergeTarget, "steamui", "steam_mh_static", "theme_runtime.js");
+        File.WriteAllText(targetBootPath, "// stale bootstrap");
+        File.WriteAllText(mergeRuntimePath, "// stale runtime");
+        Check(!ModePatchManager.NeedsDllUpdate(mergeTarget, enableDll: true, bundledDllPath: bundledDll) &&
+            ModePatchManager.NeedsLoaderAssetsUpdate(mergeTarget),
+            "NeedsLoaderAssetsUpdate must detect stale bootstrap.js / theme_runtime.js even when version.dll is current");
+        var refreshLoaderA = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: true, bundledDll);
+        Check(refreshLoaderA.Changed && refreshLoaderA.NeedsRestart &&
+            !ModePatchManager.NeedsLoaderAssetsUpdate(mergeTarget) &&
+            File.ReadAllText(targetBootPath).Contains("quick-tweak") &&
+            File.ReadAllText(mergeRuntimePath).Contains("Steam Spinner"),
+            "ApplyRunMode must sync stale bootstrap.js / theme_runtime.js when version.dll is already current");
         Check(ModePatchManager.NeedsDllUpdate(mergeTarget, enableDll: false),
             "NeedsDllUpdate must be true when switching from 方案 A to 方案 B");
         var switchB = ModePatchManager.ApplyRunMode(mergeTarget, modeBackups, enableDll: false);
@@ -736,6 +783,152 @@ class Exports
             !ModePatchManager.NeedsDllUpdate(mergeTarget, enableDll: false) &&
             Directory.GetFiles(Path.Combine(modeBackups, "backups"), "version.dll-*.bak").Length == 1,
             "Switching to 方案 B must back up/remove version.dll and restore index.html entry");
+
+        // Headless UninstallAllSteamArtifacts used by NSIS optional uninstall checkbox.
+        string fullCleanSteam = Path.Combine(temp, "FullCleanSteam");
+        string fullCleanUi = Directory.CreateDirectory(Path.Combine(fullCleanSteam, "steamui")).FullName;
+        string fullCleanCssDir = Directory.CreateDirectory(Path.Combine(fullCleanUi, "css")).FullName;
+        string fullCleanStatic = Directory.CreateDirectory(Path.Combine(fullCleanUi, "steam_mh_static")).FullName;
+        string fullCleanNativeCss = Path.Combine(fullCleanCssDir, "native.css");
+        File.WriteAllText(fullCleanNativeCss, ".native{color:white}");
+        File.WriteAllText(Path.Combine(fullCleanUi, "index.html"),
+            template.Replace("</head>", "<script src=\"/steam_mh_static/bootstrap.js?v=test\"></script><!-- STEAM-MH-STATIC --></head>"));
+        File.WriteAllText(Path.Combine(fullCleanStatic, "bundle.json"),
+            """{"rev":"testrev","defaultPack":"Demo","enabled":true,"liveUpdates":true,"packs":[{"name":"Demo","varsCss":"","themeCss":"","customCss":""}]}""");
+        File.WriteAllText(Path.Combine(fullCleanStatic, "bootstrap.js"), "// __steamMhStaticBooted");
+        File.WriteAllText(Path.Combine(fullCleanStatic, "theme_runtime.js"), "// __steamMhConfig");
+        File.WriteAllText(Path.Combine(fullCleanStatic, "steam_mh.log"), "log");
+        File.WriteAllBytes(Path.Combine(fullCleanSteam, "version.dll"), [0x4D, 0x5A, 0x90, 0x00]);
+        string fakeShortcut = Path.Combine(temp, "Steam (美化版).lnk");
+        File.WriteAllText(fakeShortcut, "lnk");
+        string fullCleanWs = Path.Combine(temp, "FullCleanWS");
+        Check(ModePatchManager.UninstallAllSteamArtifacts(fullCleanSteam, fullCleanWs, fakeShortcut),
+            "UninstallAllSteamArtifacts must succeed on disposable Steam dir");
+        Check(!ModePatchManager.HasEntry(fullCleanSteam) &&
+            !File.Exists(Path.Combine(fullCleanStatic, "bundle.json")) &&
+            !File.Exists(Path.Combine(fullCleanStatic, "bootstrap.js")) &&
+            !File.Exists(Path.Combine(fullCleanStatic, "theme_runtime.js")) &&
+            !File.Exists(Path.Combine(fullCleanStatic, "steam_mh.log")) &&
+            !File.Exists(Path.Combine(fullCleanSteam, "version.dll")) &&
+            !File.Exists(fakeShortcut) &&
+            File.ReadAllText(fullCleanNativeCss) == ".native{color:white}",
+            "UninstallAllSteamArtifacts must remove all SteamBackdrop artifacts and keep native Steam files");
+
+        // Anti-downgrade protection for version.dll and loader scripts.
+        var realDllMeta = ModePatchManager.TryReadDllMeta(ModePatchManager.ReadBundledVersionDllBytes());
+        var expectedAsmVer = typeof(ModePatchManager).Assembly.GetName().Version!;
+        var expectedDllVer = new Version(expectedAsmVer.Major, expectedAsmVer.Minor, Math.Max(0, expectedAsmVer.Build));
+        Check(realDllMeta != null && realDllMeta.Version == expectedDllVer && realDllMeta.Revision > 20260000000000,
+            "Bundled version.dll must embed STEAMBACKDROP_DLL_META version & UTC build timestamp");
+
+        byte[] dllLegacy = System.Text.Encoding.ASCII.GetBytes("legacy-no-meta");
+        byte[] dll026 = System.Text.Encoding.ASCII.GetBytes("STEAMBACKDROP_DLL_META|ver=0.2.6|utc=20261221000000|");
+        byte[] dll027Old = System.Text.Encoding.ASCII.GetBytes("STEAMBACKDROP_DLL_META|ver=0.2.7|utc=20261222100000|");
+        byte[] dll027New = System.Text.Encoding.ASCII.GetBytes("STEAMBACKDROP_DLL_META|ver=0.2.7|utc=20261222170000|");
+        byte[] dll028 = System.Text.Encoding.ASCII.GetBytes("STEAMBACKDROP_DLL_META|ver=0.2.8|utc=20261223000000|");
+        Check(!ModePatchManager.ShouldUpdateDll(dll026, dll027New), "Older DLL version must not downgrade newer DLL");
+        Check(!ModePatchManager.ShouldUpdateDll(dll027Old, dll027New), "Older DLL build timestamp must not downgrade newer DLL");
+        Check(ModePatchManager.ShouldUpdateDll(dll028, dll027New), "Newer DLL version must upgrade older DLL");
+        Check(ModePatchManager.ShouldUpdateDll(dll027New, dllLegacy), "Stamped DLL must upgrade legacy unstamped DLL");
+        Check(!ModePatchManager.ShouldUpdateDll(dllLegacy, dll027New), "Legacy unstamped DLL must not downgrade stamped DLL");
+
+        string antiSteam = Path.Combine(temp, "AntiDowngradeSteam");
+        string antiUi = Directory.CreateDirectory(Path.Combine(antiSteam, "steamui")).FullName;
+        string antiStatic = Directory.CreateDirectory(Path.Combine(antiUi, "steam_mh_static")).FullName;
+        File.WriteAllText(Path.Combine(antiUi, "index.html"), template);
+        File.WriteAllText(Path.Combine(antiStatic, "bundle.json"),
+            """{"rev":"anti1","defaultPack":"Demo","enabled":true,"liveUpdates":true,"packs":[{"name":"Demo","varsCss":"","themeCss":"","customCss":""}]}""");
+        File.WriteAllBytes(Path.Combine(antiSteam, "version.dll"), dll027New);
+        string oldCandidateDllPath = Path.Combine(temp, "old-version.dll");
+        File.WriteAllBytes(oldCandidateDllPath, dll026);
+        string newerBoot = "// picker\n// @smh-meta ver=99.0.0 rev=2099010101\n// newer boot";
+        string newerRuntime = "// @smh-meta ver=99.0.0 rev=2099010101\n// newer runtime";
+        File.WriteAllText(Path.Combine(antiStatic, "bootstrap.js"), newerBoot);
+        File.WriteAllText(Path.Combine(antiStatic, "theme_runtime.js"), newerRuntime);
+        Check(!ModePatchManager.NeedsDllUpdate(antiSteam, enableDll: true, bundledDllPath: oldCandidateDllPath),
+            "NeedsDllUpdate must be false when installed DLL is newer");
+        Check(!ModePatchManager.NeedsLoaderAssetsUpdate(antiSteam),
+            "NeedsLoaderAssetsUpdate must be false when installed loader scripts are newer");
+        var skipDowngrade = ModePatchManager.ApplyRunMode(antiSteam, modeBackups, enableDll: true, oldCandidateDllPath);
+        Check(!skipDowngrade.Changed && !skipDowngrade.NeedsRestart && skipDowngrade.Note.Contains("未降级") &&
+            File.ReadAllBytes(Path.Combine(antiSteam, "version.dll")).SequenceEqual(dll027New) &&
+            File.ReadAllText(Path.Combine(antiStatic, "bootstrap.js")) == newerBoot &&
+            File.ReadAllText(Path.Combine(antiStatic, "theme_runtime.js")) == newerRuntime,
+            "ApplyRunMode must preserve newer version.dll and loader scripts without downgrading");
+        PackInstaller.InstallFromFolder(withInstaller, antiSteam, Path.Combine(temp, "AntiBackups"), patchIndex: false);
+        Check(File.ReadAllText(Path.Combine(antiStatic, "bootstrap.js")) == newerBoot &&
+            File.ReadAllText(Path.Combine(antiStatic, "theme_runtime.js")) == newerRuntime,
+            "PackInstaller must not downgrade newer bootstrap.js / theme_runtime.js already installed in Steam");
+
+        // Fallback uninstall_helper.ps1 end-to-end verification (no editor, installer deleted).
+        string helperWs = Path.Combine(temp, "HelperWS");
+        string helperScript = ModePatchManager.EnsureFallbackUninstallerScript(helperWs);
+        byte[] helperBytes = File.ReadAllBytes(helperScript);
+        Check(helperBytes.Length > 3 && helperBytes[0] == 0xEF && helperBytes[1] == 0xBB && helperBytes[2] == 0xBF,
+            "uninstall_helper.ps1 must be UTF-8 with BOM for PowerShell 5.1");
+
+        string helperSteam = Path.Combine(temp, "HelperSteam");
+        string helperUi = Directory.CreateDirectory(Path.Combine(helperSteam, "steamui")).FullName;
+        string helperCss = Directory.CreateDirectory(Path.Combine(helperUi, "css")).FullName;
+        string helperStatic = Directory.CreateDirectory(Path.Combine(helperUi, "steam_mh_static")).FullName;
+        string helperMedia = Directory.CreateDirectory(Path.Combine(helperStatic, "media")).FullName;
+        string helperStyles = Directory.CreateDirectory(Path.Combine(helperStatic, "styles")).FullName;
+        string helperNative = Path.Combine(helperCss, "native.css");
+        File.WriteAllText(helperNative, ".native{color:cyan}");
+        File.WriteAllText(Path.Combine(helperUi, "index.html"),
+            template.Replace("</head>", "<script src=\"/steam_mh_static/bootstrap.js?v=oldrev\"></script><!-- STEAM-MH-STATIC --></head>"));
+        string mediaA = "live-" + new string('a', 64) + ".png";
+        string mediaShared = "live-" + new string('b', 64) + ".png";
+        string mediaB = "live-" + new string('c', 64) + ".png";
+        File.WriteAllText(Path.Combine(helperMedia, mediaA), "a");
+        File.WriteAllText(Path.Combine(helperMedia, mediaShared), "s");
+        File.WriteAllText(Path.Combine(helperMedia, mediaB), "b");
+        string styleA = "styles/override-1111111111111111.css";
+        string styleB = "styles/override-2222222222222222.css";
+        File.WriteAllText(Path.Combine(helperStyles, "override-1111111111111111.css"), ".a{}");
+        File.WriteAllText(Path.Combine(helperStyles, "override-2222222222222222.css"), ".b{}");
+        File.WriteAllText(Path.Combine(helperStatic, "bootstrap.js"), "// __steamMhStaticBooted");
+        File.WriteAllText(Path.Combine(helperStatic, "theme_runtime.js"), "// __steamMhConfig");
+        File.WriteAllText(Path.Combine(helperStatic, "revision.json"), "{\"rev\":\"oldrev\"}");
+        File.WriteAllText(Path.Combine(helperStatic, "bundle.json"),
+            $$$"""{"rev":"oldrev","defaultPack":"PackA","enabled":true,"liveUpdates":true,"packs":[{"name":"PackA","styleFile":"{{{styleA}}}","varsCss":"url(https://steamloopback.host/steam_mh_static/media/{{{mediaA}}}) url(https://steamloopback.host/steam_mh_static/media/{{{mediaShared}}})","themeCss":"","customCss":".a{}","videos":{}},{"name":"PackB","styleFile":"{{{styleB}}}","varsCss":"url(https://steamloopback.host/steam_mh_static/media/{{{mediaB}}}) url(https://steamloopback.host/steam_mh_static/media/{{{mediaShared}}})","themeCss":"","customCss":".b{}","videos":{}}]}""");
+        File.WriteAllBytes(Path.Combine(helperSteam, "version.dll"), [0x4D, 0x5A, 0x90, 0x00]);
+        string helperLnk = Path.Combine(temp, "helper-steam.lnk");
+        File.WriteAllText(helperLnk, "lnk");
+
+        static void RunHelperPs1(string script, string args)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe",
+                $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" {args}")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            string err = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode != 0) throw new Exception($"uninstall_helper.ps1 failed ({p.ExitCode}): {err}");
+        }
+
+        RunHelperPs1(helperScript, $"-SteamDir \"{helperSteam}\" -Pack \"PackA\" -Workspace \"{helperWs}\" -ShortcutPath \"{helperLnk}\" -AutoAction single");
+        using (var afterSingle = JsonDocument.Parse(File.ReadAllText(Path.Combine(helperStatic, "bundle.json"))))
+        {
+            Check(afterSingle.RootElement.GetProperty("defaultPack").GetString() == "PackB" &&
+                afterSingle.RootElement.GetProperty("rev").GetString() != "oldrev" &&
+                afterSingle.RootElement.GetProperty("packs").GetArrayLength() == 1,
+                "Helper single-pack uninstall must remove PackA, promote PackB, and bump rev");
+        }
+        Check(!File.Exists(Path.Combine(helperMedia, mediaA)) &&
+            !File.Exists(Path.Combine(helperStyles, "override-1111111111111111.css")) &&
+            File.Exists(Path.Combine(helperMedia, mediaShared)) &&
+            File.Exists(Path.Combine(helperMedia, mediaB)),
+            "Helper single-pack uninstall must remove only exclusive media/style and preserve shared/PackB assets");
+
+        RunHelperPs1(helperScript, $"-SteamDir \"{helperSteam}\" -Workspace \"{helperWs}\" -ShortcutPath \"{helperLnk}\" -AutoAction all");
+        Check(!ModePatchManager.HasEntry(helperSteam) &&
+            !File.Exists(Path.Combine(helperStatic, "bundle.json")) &&
+            !File.Exists(Path.Combine(helperSteam, "version.dll")) &&
+            !File.Exists(helperLnk) &&
+            Directory.GetDirectories(Path.Combine(helperWs, "backups"), "builtin-uninstall-*").Length >= 2 &&
+            File.ReadAllText(helperNative) == ".native{color:cyan}",
+            "Helper full uninstall must clean entry, static files, version.dll, shortcut, back up files, and keep native CSS");
 
         // Offline tests for online updater parsing and SHA-256 verification.
         Check(AppUpdater.ParseVersion("v0.2.1") == new Version(0, 2, 1), "Parse v-prefixed version");
@@ -880,7 +1073,7 @@ class Exports
         }
 
         // Check main window exposes direct Logs and Import Draft buttons.
-        var mainProbe = new MainWindow();
+        var mainProbe = new MainWindow(root, steam);
         Check(mainProbe.FindName("BtnLogs") is Button, "MainWindow must expose BtnLogs button");
         Check(mainProbe.FindName("BtnImportDraft") is Button, "MainWindow must expose BtnImportDraft button");
         mainProbe.Close();
@@ -962,8 +1155,21 @@ class Exports
         Check(logBox.Text.Contains("yyy"),
             "LogViewerWindow must load installer.log when switched");
         logSrc.SelectedIndex = 0;
+        Check(logWin.FindName("BtnClear") is Button, "LogViewerWindow must expose BtnClear button");
         Render(logWin, Path.Combine(temp, "logs-window.png"));
         logWin.Close();
+
+        // Clear log helpers verification.
+        Check(AppLogger.ClearLogFile(logTestDir, "app.log") &&
+            new FileInfo(appLogFile).Length == 0 &&
+            !File.Exists(Path.Combine(logTestDir, "app.log.1")),
+            "ClearLogFile must truncate app.log and delete app.log.1");
+        Check(!AppLogger.ClearLogFile(logTestDir, "missing.log"),
+            "ClearLogFile must return false when no log files exist");
+        Check(AppLogger.ClearSteamLog(fakeSteamLogRoot) &&
+            new FileInfo(staticLog).Length == 0 &&
+            !File.Exists(Path.Combine(fakeSteamLogRoot, "steamui", "steam_mh_static", "steam_mh.prev.log")),
+            "ClearSteamLog must truncate steam_mh.log and delete steam_mh.prev.log");
 
         // Remembered UI preferences round-trip.
         string prefsWs = Path.Combine(temp, "PrefsWS");
@@ -984,6 +1190,506 @@ class Exports
         prefWin.Close();
         File.WriteAllText(AppPreferences.PathFor(prefsWs), "{ broken json");
         Check(AppPreferences.Load(prefsWs).lastPage == "appearance", "Corrupt preferences must fall back to defaults");
+
+        // Uninstall CLI & steambackdrop:// protocol parsing + UninstallWindow preselectPack.
+        var u1 = ModePatchManager.ParseUninstallArgs(["--uninstall", @"C:\Steam", "亮色主题"], @"C:\Fallback");
+        Check(u1.IsUninstall && u1.SteamDir == @"C:\Steam" && u1.PreselectPack == "亮色主题", "Parse --uninstall with pack");
+        var u2 = ModePatchManager.ParseUninstallArgs(["steambackdrop://uninstall?pack=%E4%BA%AE%E8%89%B2%E4%B8%BB%E9%A2%98"], @"C:\Fallback");
+        Check(u2.IsUninstall && u2.SteamDir == @"C:\Fallback" && u2.PreselectPack == "亮色主题", "Parse steambackdrop://uninstall URI");
+        var u3 = ModePatchManager.ParseUninstallArgs(["--pack-installer", @"C:\Pkg"], @"C:\Fallback");
+        Check(!u3.IsUninstall, "Non-uninstall args must not trigger uninstall mode");
+        var uWin = new UninstallWindow(fakeSteamLogRoot, prefsWs, "DemoPack");
+        Check(uWin.Title.Contains("卸载"), "UninstallWindow with preselectPack should construct cleanly");
+        uWin.Close();
+
+        // Part A: Context-aware per-page appearance settings & scoped CSS round-trip.
+        var pageWin = new MainWindow(prefsWs, steam);
+        var pageCombo = (ComboBox)pageWin.FindName("CmbTargetPage");
+        var pageExp = (Expander)pageWin.FindName("BlurPresets");
+        string[] expectedPanels = ["PageParamsMain", "PageParamsStore", "PageParamsFriends", "PageParamsChat", "PageParamsLogin", "PageParamsLoading", "PageParamsSettings", "PageParamsOverlay"];
+        for (int idx = 0; idx < expectedPanels.Length; idx++)
+        {
+            pageCombo.SelectedIndex = idx;
+            for (int j = 0; j < expectedPanels.Length; j++)
+            {
+                var panel = (FrameworkElement)pageWin.FindName(expectedPanels[j]);
+                Check(panel.Visibility == (j == idx ? Visibility.Visible : Visibility.Collapsed),
+                    $"Only {expectedPanels[idx]} should be visible for page index {idx}");
+            }
+            Check((pageExp.Header?.ToString() ?? "").Contains("当前页面"), "BlurPresets header must reflect active page");
+        }
+        pageCombo.SelectedIndex = 5; // loading
+        ((ComboBox)pageWin.FindName("CmbLoadingAnimType")).SelectedIndex = 1; // ring
+        Render(pageWin, Path.Combine(temp, "editor-loading.png"));
+        pageCombo.SelectedIndex = 4; // login
+        Render(pageWin, Path.Combine(temp, "editor-login.png"));
+        pageWin.Close();
+
+        // Legacy config.json compatibility check.
+        var legacyCfg = System.Text.Json.JsonSerializer.Deserialize<ThemeConfigData>("""{"globalDarkness":22,"sidebarOpacity":40,"mainContentDarkness":50}""")!;
+        Check(legacyCfg.globalDarkness == 22 && legacyCfg.EffectiveHeaderOpacity() == 56 &&
+              legacyCfg.EffectiveLoginBgDarkness() == 22 && legacyCfg.EffectiveLoginInputOpacity() == 52 &&
+              legacyCfg.EffectiveStoreHeaderOpacity() == 80,
+              "Legacy config.json must inherit sensible defaults for per-page properties");
+
+        // Per-page CSS export & DraftImporter round-trip.
+        string ppWs = Path.Combine(temp, "PerPageWS");
+        string ppDir = Path.Combine(ppWs, "packs", "PerPagePack");
+        Directory.CreateDirectory(ppDir);
+        var ppCfg = new ThemeConfigData
+        {
+            mainBackground = "",
+            globalDarkness = 18,
+            mainBgBlurPx = 3,
+            headerOpacity = 42,
+            headerBlurPx = 9,
+            borderGlowOpacity = 65,
+            panelRadiusPx = 10,
+            fontSize = 15,
+            themeStore = true,
+            storeBgDarkness = 12,
+            storeBgBlurPx = 4,
+            storeHeaderOpacity = 66,
+            storeOpacity = 58,
+            storeBlurPx = 14,
+            friendsBgDarkness = 25,
+            friendsHeaderOpacity = 48,
+            friendsPanelOpacity = 60,
+            friendsBlurPx = 12,
+            chatBgDarkness = 28,
+            chatPanelOpacity = 62,
+            chatBlurPx = 11,
+            chatInputOpacity = 70,
+            chatMsgOpacity = 64,
+            chatMsgBlurPx = 14,
+            loginBgDarkness = 16,
+            loginBgBlurPx = 5,
+            loginPanelOpacity = 45,
+            loginPanelBlurPx = 8,
+            loginInputOpacity = 64,
+            loadingBgDarkness = 33,
+            loadingBgBlurPx = 7,
+            loadingAnimType = "custom",
+            loadingAnimMedia = "loader.gif",
+            loadingAnimSizePx = 112,
+            loadingAnimSpeedMs = 950,
+            loadingAnimColor = "#ff66aa",
+            loadingAnimGlobal = false,
+            pageScrims = new Dictionary<string, List<ViewportScrim>>
+            {
+                ["main"] = [new ViewportScrim { name = "左栏暗底", anchor = "left", x = 0.0, y = 0.0, w = 0.25, h = 1.0, refW = 1280, refH = 720, opacity = 62, featherPx = 20 }],
+                ["loading"] = [new ViewportScrim { name = "居中加载卡", anchor = "center", shape = "ellipse", x = 0.3, y = 0.3, w = 0.4, h = 0.4, refW = 700, refH = 440, opacity = 50 }]
+            },
+            settingsBgDarkness = 30,
+            settingsSidebarOpacity = 44,
+            settingsPanelOpacity = 55,
+            settingsBlurPx = 13,
+            overlayBgDarkness = 20,
+            overlayPanelOpacity = 52,
+            overlayBlurPx = 7,
+            overlayBarOpacity = 61
+        };
+        Directory.CreateDirectory(Path.Combine(ppDir, "backgrounds"));
+        File.WriteAllText(Path.Combine(ppDir, "backgrounds", "loader.gif"), "GIF89a-fake");
+        PackWorkspace.Create(ppDir, ppCfg);
+        string ppVarsZero = PackExporter.BuildVariablesCss(new ThemeConfigData { chatMsgBlurPx = 0 }, "none", "none", "none", "none", "none", "none");
+        Check(ppVarsZero.Contains("--smh-chat-msg-backdrop: none;", StringComparison.Ordinal),
+              "chatMsgBlurPx=0 must emit --smh-chat-msg-backdrop: none;");
+        string ppVarsSet = PackExporter.BuildVariablesCss(ppCfg, "none", "none", "none", "none", "none", "none");
+        Check(ppVarsSet.Contains("--smh-chat-msg-alpha: 0.64;", StringComparison.Ordinal) &&
+              ppVarsSet.Contains("--smh-chat-msg-blur: 14px;", StringComparison.Ordinal) &&
+              ppVarsSet.Contains("--smh-chat-msg-backdrop: blur(14px) saturate(120%);", StringComparison.Ordinal),
+              "BuildVariablesCss must emit chat message opacity, blur, and backdrop variables");
+
+        string ppExport = PackExporter.Export("", ppWs, ["PerPagePack"], "PerPagePack", temp, includeEntry: false);
+        string ppImportWs = Path.Combine(temp, "PerPageImportWS");
+        var ppImported = DraftImporter.ImportFromPath(ppExport, ppImportWs);
+        var rt = PackExporter.ReadConfig(Path.Combine(ppImportWs, "packs", ppImported.PrimaryName));
+        Check(rt.mainBgBlurPx == 3 && rt.headerOpacity == 42 && rt.headerBlurPx == 9 &&
+              rt.borderGlowOpacity == 65 && rt.panelRadiusPx == 10 && rt.fontSize == 15 &&
+              rt.storeBgDarkness == 12 && rt.storeHeaderOpacity == 66 && rt.storeOpacity == 58 && rt.storeBlurPx == 14 &&
+              rt.friendsPanelOpacity == 60 && rt.chatInputOpacity == 70 &&
+              rt.chatMsgOpacity == 64 && rt.chatMsgBlurPx == 14 &&
+              rt.loginBgBlurPx == 5 && rt.loginPanelOpacity == 45 && rt.loginInputOpacity == 64 &&
+              rt.loadingBgDarkness == 33 && rt.loadingBgBlurPx == 7 &&
+              rt.loadingAnimType == "custom" && !string.IsNullOrEmpty(rt.loadingAnimMedia) &&
+              rt.loadingAnimSizePx == 112 && rt.loadingAnimSpeedMs == 950 &&
+              rt.loadingAnimColor == "#ff66aa" && !rt.loadingAnimGlobal &&
+              rt.GetPageScrims("main").Count == 1 && rt.GetPageScrims("main")[0].anchor == "left" &&
+              rt.GetPageScrims("loading").Count == 1 && rt.GetPageScrims("loading")[0].anchor == "center" &&
+              rt.settingsSidebarOpacity == 44 && rt.overlayBarOpacity == 61,
+              "Per-page CSS variables, loading animation, and viewport scrims must survive export -> DraftImporter round-trip");
+
+        // Part B: Built-in ImageEditorEngine pixel, crop, feather, and lossless sidecar tests.
+        string imgWs = Path.Combine(temp, "ImageEditorTest");
+        string bgDir = Directory.CreateDirectory(Path.Combine(imgWs, "backgrounds")).FullName;
+        string srcImgPath = Path.Combine(bgDir, "bright.png");
+        using (var srcBmp = new System.Drawing.Bitmap(400, 300, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            using var g = System.Drawing.Graphics.FromImage(srcBmp);
+            g.Clear(System.Drawing.Color.FromArgb(230, 235, 240));
+            srcBmp.Save(srcImgPath, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        var recipe = new ImageEditRecipe
+        {
+            sourceFile = "bright.png",
+            cropX = 0.1, cropY = 0.1, cropW = 0.8, cropH = 0.8,
+            regions = [new ImageScrimRegion
+            {
+                name = "左侧文字压暗", shape = "rect",
+                x = 0.05, y = 0.1, w = 0.45, h = 0.8,
+                colorHex = "#080d14", opacity = 70, cornerRadiusPx = 16, featherPx = 24, backdropBlurPx = 6
+            }]
+        };
+        using (var srcLoaded = ImageEditorEngine.LoadBitmapCopy(srcImgPath))
+        using (var rendered = ImageEditorEngine.Render(srcLoaded, recipe, maxDimension: 0, applyCrop: true))
+        {
+            Check(rendered.Width == 320 && rendered.Height == 240, $"Expected cropped 320x240, got {rendered.Width}x{rendered.Height}");
+            var inside = rendered.GetPixel(80, 120);
+            var outside = rendered.GetPixel(280, 120);
+            Check(inside.R < 110 && outside.R > 210, $"Expected scrim patch dark ({inside.R}) vs outside bright ({outside.R})");
+        }
+        string savedName = ImageEditorEngine.SaveEditedImage(srcImgPath, bgDir, "login", recipe);
+        string savedFull = Path.Combine(bgDir, savedName);
+        Check(File.Exists(savedFull) && File.Exists(Path.ChangeExtension(savedFull, null) + ".edit.json"),
+            "SaveEditedImage must output edited PNG and .edit.json sidecar");
+        var reloadedEdit = ImageEditorEngine.LoadForEdit(savedFull, bgDir);
+        Check(reloadedEdit.EffectiveSourcePath == srcImgPath && reloadedEdit.Recipe.regions.Count == 1 &&
+              reloadedEdit.Recipe.regions[0].opacity == 70,
+              "LoadForEdit must restore original source image and recipe for lossless re-editing");
+
+        var ieWin = new ImageEditorWindow(savedFull, imgWs, "login");
+        Check(ieWin.FindName("BtnModeMove") is Button &&
+              ieWin.FindName("BtnUndo") is Button &&
+              ieWin.FindName("BtnRedo") is Button &&
+              ieWin.FindName("BtnExportOverlay") is Button &&
+              ieWin.FindName("ExpPosition") is Expander,
+              "ImageEditorWindow must expose Move mode, Undo/Redo, Position expander, and Export Overlay/PS button");
+        Check(!ieWin.CanUndo && !ieWin.CanRedo, "Fresh ImageEditorWindow must start with empty undo/redo stacks");
+        ((Button)ieWin.FindName("BtnAddRegion")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(ieWin.CanUndo && !ieWin.CanRedo && ((ListBox)ieWin.FindName("LstRegions")).Items.Count == 2,
+              "Adding a scrim region must push undo entry and increase region count");
+        ((Button)ieWin.FindName("BtnUndo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!ieWin.CanUndo && ieWin.CanRedo && ((ListBox)ieWin.FindName("LstRegions")).Items.Count == 1,
+              "Undo must restore previous region count and enable Redo");
+        ((Button)ieWin.FindName("BtnRedo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(ieWin.CanUndo && !ieWin.CanRedo && ((ListBox)ieWin.FindName("LstRegions")).Items.Count == 2,
+              "Redo must re-apply undone region addition");
+        ((Button)ieWin.FindName("BtnUndo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Render(ieWin, Path.Combine(temp, "image-editor.png"));
+        ieWin.Close();
+
+        // Video & empty backdrop support in Background Editor (never blocks with file picker).
+        string fakeVideoPath = Path.Combine(bgDir, "demo.mp4");
+        File.WriteAllText(fakeVideoPath, "not-a-real-mp4");
+        var vidWin = new ImageEditorWindow(fakeVideoPath, imgWs, "main", pageScrims: [new ViewportScrim { name = "视频暗底", anchor = "left", opacity = 60 }]);
+        Check(!((Button)vidWin.FindName("BtnModeMove")).IsEnabled &&
+              !((Button)vidWin.FindName("BtnModeCrop")).IsEnabled &&
+              ((Button)vidWin.FindName("BtnAddRegion")).IsEnabled &&
+              ((Button)vidWin.FindName("BtnExportOverlay")).IsEnabled &&
+              ((ListBox)vidWin.FindName("LstRegions")).Items.Count == 1,
+              "Background editor must open cleanly for video, disable pixel-only tools, and keep scrim editing enabled");
+        ((Button)vidWin.FindName("BtnAddRegion")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(((ListBox)vidWin.FindName("LstRegions")).Items.Count == 2 && vidWin.CanUndo,
+              "Video background editor must support adding responsive scrims with undo");
+        vidWin.Close();
+
+        var emptyWin = new ImageEditorWindow(null, imgWs, "loading");
+        Check(emptyWin.Title.Contains("背景编辑器") && ((Button)emptyWin.FindName("BtnAddRegion")).IsEnabled,
+              "Background editor must open cleanly for empty/default backgrounds");
+        emptyWin.Close();
+
+        // Image pan/zoom rendering and .edit.json round-trip test.
+        string panSrcPath = Path.Combine(bgDir, "split.png");
+        using (var splitBmp = new System.Drawing.Bitmap(200, 200, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            using var g = System.Drawing.Graphics.FromImage(splitBmp);
+            g.Clear(System.Drawing.Color.FromArgb(255, 220, 40, 40));
+            g.FillRectangle(new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 40, 90, 220)), 100, 0, 100, 200);
+            splitBmp.Save(panSrcPath, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        var panRecipe = new ImageEditRecipe { sourceFile = "split.png", imageScale = 0.5, imageOffsetX = 0.25, imageOffsetY = 0.0 };
+        using (var panLoaded = ImageEditorEngine.LoadBitmapCopy(panSrcPath))
+        using (var panRendered = ImageEditorEngine.Render(panLoaded, panRecipe, maxDimension: 0, applyCrop: true))
+        {
+            Check(panRendered.Width == 200 && panRendered.Height == 200, "Pan/zoom must preserve output dimensions");
+            var padPx = panRendered.GetPixel(20, 100);
+            var shiftedRed = panRendered.GetPixel(120, 100);
+            var shiftedBlue = panRendered.GetPixel(180, 100);
+            Check(padPx.R < 20 && padPx.B < 30, $"Expected dark canvas padding on left, got {padPx}");
+            Check(shiftedRed.R > 180 && shiftedBlue.B > 180, $"Expected shifted red/blue halves, got {shiftedRed} / {shiftedBlue}");
+        }
+        string panSavedName = ImageEditorEngine.SaveEditedImage(panSrcPath, bgDir, "main", panRecipe);
+        var panReloaded = ImageEditorEngine.LoadForEdit(Path.Combine(bgDir, panSavedName), bgDir);
+        Check(Math.Abs(panReloaded.Recipe.imageScale - 0.5) < 0.001 &&
+              Math.Abs(panReloaded.Recipe.imageOffsetX - 0.25) < 0.001 &&
+              Math.Abs(panReloaded.Recipe.imageOffsetY) < 0.001,
+              "Pan/zoom parameters must round-trip through .edit.json");
+
+        // Photoshop layered PSD + overlay PNG + aligned transparent guide PNG tests.
+        using (var guideBmp = new System.Drawing.Bitmap(160, 240, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            using var g = System.Drawing.Graphics.FromImage(guideBmp);
+            g.Clear(System.Drawing.Color.Transparent);
+            g.FillRectangle(new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 255, 80, 40)), 70, 110, 20, 20);
+            string psdPath = Path.Combine(temp, "layered-test.psd");
+            string overlayPngPath = Path.Combine(temp, "overlay-test.png");
+            string guideOnlyPngPath = Path.Combine(temp, "guide-only-test.png");
+
+            ImageEditorEngine.SaveLayeredPsd(srcImgPath, psdPath, recipe, guideBmp, "center center", 0.90);
+            ImageEditorEngine.SaveOverlayPng(srcImgPath, overlayPngPath, recipe, guideBmp, "center center", 0.90);
+            ImageEditorEngine.SaveAlignedGuidePng(320, 240, guideOnlyPngPath, guideBmp, "center center");
+
+            // Also verify PSD export works for video/default background with ViewportScrim list.
+            string videoPsdPath = Path.Combine(temp, "video-scrims.psd");
+            ImageEditorEngine.SaveLayeredPsd(null, videoPsdPath, new ImageEditRecipe(), guideBmp, "center center", 0.90,
+                [new ViewportScrim { name = "视频暗底", anchor = "left", x = 0, y = 0, w = 0.5, h = 1.0, opacity = 65 }]);
+            Check(File.Exists(videoPsdPath) && new FileInfo(videoPsdPath).Length > 1000,
+                  "PSD export must succeed for video/empty backdrops with responsive scrims");
+
+            Check(File.Exists(overlayPngPath) && File.Exists(guideOnlyPngPath), "Overlay and guide PNG outputs must exist");
+            using (var ovBmp = ImageEditorEngine.LoadBitmapCopy(overlayPngPath))
+            using (var gdBmp = ImageEditorEngine.LoadBitmapCopy(guideOnlyPngPath))
+            {
+                Check(ovBmp.Width == 320 && ovBmp.Height == 240 && gdBmp.Width == 320 && gdBmp.Height == 240,
+                      "Exported PNGs must match cropped output dimensions 320x240");
+                var gdMarker = gdBmp.GetPixel(160, 120);
+                var gdOutside = gdBmp.GetPixel(20, 120);
+                Check(gdMarker.A == 255 && gdMarker.R > 240 && gdOutside.A == 0,
+                      $"Aligned guide marker mismatch: inside={gdMarker} outside={gdOutside}");
+                var ovMarker = ovBmp.GetPixel(160, 120);
+                Check(ovMarker.R > 220 && ovMarker.B < 100, $"Overlay PNG must composite guide marker, got {ovMarker}");
+            }
+
+            // Binary verification of PSD v1 structure, luni Unicode names, PackBits RLE layers, and composite.
+            byte[] psd = File.ReadAllBytes(psdPath);
+            int p = 0;
+            ushort ReadU16() { var v = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(psd.AsSpan(p, 2)); p += 2; return v; }
+            short ReadI16() { var v = System.Buffers.Binary.BinaryPrimitives.ReadInt16BigEndian(psd.AsSpan(p, 2)); p += 2; return v; }
+            uint ReadU32() { var v = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(psd.AsSpan(p, 4)); p += 4; return v; }
+
+            Check(System.Text.Encoding.ASCII.GetString(psd, 0, 4) == "8BPS", "PSD signature must be 8BPS");
+            p = 4;
+            Check(ReadU16() == 1, "PSD version must be 1");
+            p += 6; // reserved
+            Check(ReadU16() == 3, "PSD header channels must be 3 (pure RGB, no stray Alpha 1)");
+            uint psdH = ReadU32();
+            uint psdW = ReadU32();
+            Check(psdW == 320 && psdH == 240, $"PSD size mismatch {psdW}x{psdH}");
+            Check(ReadU16() == 8 && ReadU16() == 3, "PSD must be 8-bit RGB");
+            Check(ReadU32() == 0, "PSD Color Mode Data must be empty");
+            Check(ReadU32() == 0, "PSD Image Resources must be empty");
+
+            uint layerMaskSecLen = ReadU32();
+            int layerMaskSecEnd = p + (int)layerMaskSecLen;
+            uint layerInfoLen = ReadU32();
+            int layerInfoEnd = p + (int)layerInfoLen;
+            short layerCount = ReadI16();
+            Check(layerCount == 3, $"Expected 3 PSD layers, got {layerCount}");
+
+            var parsedLayers = new List<(string UniName, byte Opacity, short[] Ids, uint[] Lens)>();
+            for (int li = 0; li < layerCount; li++)
+            {
+                p += 16; // top, left, bottom, right
+                ushort nCh = ReadU16();
+                Check(nCh == 4, $"Layer {li} must have 4 RGBA channels");
+                var ids = new short[nCh];
+                var lens = new uint[nCh];
+                for (int c = 0; c < nCh; c++) { ids[c] = ReadI16(); lens[c] = ReadU32(); }
+                Check(System.Text.Encoding.ASCII.GetString(psd, p, 4) == "8BIM", "Layer blend sig must be 8BIM");
+                p += 4;
+                Check(System.Text.Encoding.ASCII.GetString(psd, p, 4) == "norm", "Layer blend mode must be norm");
+                p += 4;
+                byte opacity = psd[p++];
+                p += 3; // clipping, flags, filler
+                uint extraLen = ReadU32();
+                int extraEnd = p + (int)extraLen;
+                uint maskLen = ReadU32();
+                p += (int)maskLen; // mask
+                uint blendLen = ReadU32();
+                p += (int)blendLen; // blending ranges
+                int asciiLen = psd[p++];
+                int pascalTotal = 1 + asciiLen;
+                p += asciiLen + ((4 - (pascalTotal & 3)) & 3);
+                string uniName = "";
+                while (p + 12 <= extraEnd)
+                {
+                    string sig = System.Text.Encoding.ASCII.GetString(psd, p, 4);
+                    string key = System.Text.Encoding.ASCII.GetString(psd, p + 4, 4);
+                    p += 8;
+                    uint bLen = ReadU32();
+                    if (sig == "8BIM" && key == "luni")
+                    {
+                        uint charCount = ReadU32();
+                        uniName = System.Text.Encoding.BigEndianUnicode.GetString(psd, p, (int)charCount * 2);
+                        p += (int)bLen - 4;
+                    }
+                    else p += (int)bLen;
+                }
+                p = extraEnd;
+                parsedLayers.Add((uniName, opacity, ids, lens));
+            }
+            Check(parsedLayers[0].UniName == "壁纸底图" &&
+                  parsedLayers[1].UniName == "局部压暗遮罩" &&
+                  parsedLayers[2].UniName == "Steam 界面参考",
+                  "PSD luni Unicode layer names mismatch: " + string.Join(", ", parsedLayers.Select(l => l.UniName)));
+            Check(parsedLayers[2].Opacity == 230, $"Expected guide opacity byte 230 (90%), got {parsedLayers[2].Opacity}");
+
+            byte[] DecodePackBits(ReadOnlySpan<byte> encoded, int expectedWidth)
+            {
+                byte[] dst = new byte[expectedWidth];
+                int sp = 0, dp = 0;
+                while (sp < encoded.Length && dp < expectedWidth)
+                {
+                    sbyte hdr = unchecked((sbyte)encoded[sp++]);
+                    if (hdr >= 0)
+                    {
+                        int count = hdr + 1;
+                        for (int k = 0; k < count && sp < encoded.Length && dp < expectedWidth; k++) dst[dp++] = encoded[sp++];
+                    }
+                    else if (hdr > -128)
+                    {
+                        int count = 1 - hdr;
+                        byte val = encoded[sp++];
+                        for (int k = 0; k < count && dp < expectedWidth; k++) dst[dp++] = val;
+                    }
+                }
+                return dst;
+            }
+
+            byte[] DecodeLayerChannel(int start, int length, int w, int h)
+            {
+                int q = start;
+                ushort comp = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(psd.AsSpan(q, 2));
+                q += 2;
+                Check(comp == 1, "Layer channel compression must be PackBits RLE (1)");
+                var rowLens = new ushort[h];
+                for (int y = 0; y < h; y++)
+                {
+                    rowLens[y] = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(psd.AsSpan(q, 2));
+                    q += 2;
+                }
+                var plane = new byte[w * h];
+                for (int y = 0; y < h; y++)
+                {
+                    var row = DecodePackBits(psd.AsSpan(q, rowLens[y]), w);
+                    row.CopyTo(plane, y * w);
+                    q += rowLens[y];
+                }
+                Check(q == start + length, "Layer channel decoded length mismatch");
+                return plane;
+            }
+
+            var layerPlanes = new List<Dictionary<short, byte[]>>();
+            for (int li = 0; li < layerCount; li++)
+            {
+                var dict = new Dictionary<short, byte[]>();
+                for (int c = 0; c < 4; c++)
+                {
+                    int len = (int)parsedLayers[li].Lens[c];
+                    dict[parsedLayers[li].Ids[c]] = DecodeLayerChannel(p, len, 320, 240);
+                    p += len;
+                }
+                layerPlanes.Add(dict);
+            }
+            p = Math.Max(p, layerInfoEnd);
+            p = layerMaskSecEnd;
+
+            // Verify layer 0 (Wallpaper) is un-scrimmed bright
+            Check(layerPlanes[0][0][120 * 320 + 80] > 210, "Wallpaper layer must remain un-scrimmed");
+            // Verify layer 1 (Scrims) alpha > 150 inside scrim and 0 outside
+            Check(layerPlanes[1][-1][120 * 320 + 80] > 150 && layerPlanes[1][-1][120 * 320 + 280] == 0,
+                  "Scrims layer alpha must be opaque inside scrim and transparent outside");
+            // Verify layer 2 (Steam UI Guide) alpha == 255 at mapped marker and 0 outside
+            Check(layerPlanes[2][-1][120 * 320 + 160] == 255 && layerPlanes[2][-1][120 * 320 + 20] == 0,
+                  "Steam UI Guide layer alpha mismatch");
+
+            // Decode merged 3-channel composite
+            ushort imgComp = ReadU16();
+            Check(imgComp == 1, "Merged composite compression must be PackBits RLE (1)");
+            var compRowLens = new ushort[3 * 240];
+            for (int i = 0; i < compRowLens.Length; i++) compRowLens[i] = ReadU16();
+            var compPlanes = new byte[3][];
+            for (int ch = 0; ch < 3; ch++)
+            {
+                compPlanes[ch] = new byte[320 * 240];
+                for (int y = 0; y < 240; y++)
+                {
+                    int rlen = compRowLens[ch * 240 + y];
+                    DecodePackBits(psd.AsSpan(p, rlen), 320).CopyTo(compPlanes[ch], y * 320);
+                    p += rlen;
+                }
+            }
+            Check(p == psd.Length, $"Unexpected trailing PSD bytes: pos={p} len={psd.Length}");
+            Check(compPlanes[0][120 * 320 + 160] > 220 && compPlanes[2][120 * 320 + 160] < 100,
+                  "Merged composite must contain guide marker");
+        }
+
+        // Chat vs Friends List classification & followWindowSwitch preference round-trip
+        {
+            Check(SteamLivePreviewClient.IsFriendsListTitle("好友与聊天", "好友与聊天"), "好友与聊天 must classify as Friends");
+            Check(SteamLivePreviewClient.IsFriendsListTitle("Friends & Chat", "friends & chat"), "Friends & Chat must classify as Friends");
+            Check(SteamLivePreviewClient.MatchesPageKey("好友与聊天", "好友与聊天", "friends"), "好友与聊天 must match friends key");
+            Check(!SteamLivePreviewClient.MatchesPageKey("好友与聊天", "好友与聊天", "chat"), "好友与聊天 must NOT match chat key");
+            Check(!SteamLivePreviewClient.MatchesPageKey("Friends & Chat", "friends & chat", "chat"), "Friends & Chat must NOT match chat key");
+            Check(!SteamLivePreviewClient.MatchesPageKey("Friends Root Menu", "friends root menu", "friends"), "Friends Root Menu must NOT match friends");
+            Check(!SteamLivePreviewClient.MatchesPageKey("Friends Root Menu", "friends root menu", "chat"), "Friends Root Menu must NOT match chat");
+            Check(SteamLivePreviewClient.IsChatTitle("牢叁 - 聊天", "牢叁 - 聊天"), "牢叁 - 聊天 must classify as Chat");
+            Check(SteamLivePreviewClient.MatchesPageKey("牢叁 - 聊天", "牢叁 - 聊天", "chat"), "牢叁 - 聊天 must match chat key");
+
+            var defaultPrefs = new AppPreferences();
+            Check(defaultPrefs.followWindowSwitch, "AppPreferences.followWindowSwitch must default to true");
+            string followWs = Path.Combine(temp, "FollowPrefsWS");
+            defaultPrefs.followWindowSwitch = false;
+            defaultPrefs.Save(followWs);
+            Check(!AppPreferences.Load(followWs).followWindowSwitch, "followWindowSwitch=false must persist");
+        }
+
+        // RealUiTemplateStore persistence, transparency detection, import, count & delete
+        {
+            string tplWs = Path.Combine(temp, "UiTemplateStoreTest");
+            Check(!RealUiTemplateStore.HasTemplate(tplWs, "main"), "Missing template must return false");
+            Check(RealUiTemplateStore.CountTemplates(tplWs) == 0, "Empty template store count must be 0");
+
+            var alphaBmp = new WriteableBitmap(32, 32, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+            var alphaPx = new byte[32 * 32 * 4];
+            // Leave top half transparent (alpha=0), fill bottom half opaque white
+            for (int y = 16; y < 32; y++)
+            {
+                for (int x = 0; x < 32; x++)
+                {
+                    int idx = (y * 32 + x) * 4;
+                    alphaPx[idx] = 255; alphaPx[idx + 1] = 255; alphaPx[idx + 2] = 255; alphaPx[idx + 3] = 255;
+                }
+            }
+            alphaBmp.WritePixels(new Int32Rect(0, 0, 32, 32), alphaPx, 32 * 4, 0);
+            alphaBmp.Freeze();
+            RealUiTemplateStore.SaveTemplate(tplWs, "main", alphaBmp);
+            Check(RealUiTemplateStore.HasTemplate(tplWs, "main"), "Saved main template must exist");
+            var (loadedAlpha, hasAlpha) = RealUiTemplateStore.LoadTemplate(tplWs, "main");
+            Check(loadedAlpha != null && loadedAlpha.PixelWidth == 32 && hasAlpha,
+                "Transparent PNG template must report HasTransparency=true");
+
+            string opaqueFile = Path.Combine(temp, "opaque_tpl.png");
+            var opaqueBmp = new WriteableBitmap(32, 32, 96, 96, System.Windows.Media.PixelFormats.Bgr24, null);
+            var opaquePx = Enumerable.Repeat((byte)40, 32 * 32 * 3).ToArray();
+            opaqueBmp.WritePixels(new Int32Rect(0, 0, 32, 32), opaquePx, 32 * 3, 0);
+            using (var fs = File.Create(opaqueFile))
+            {
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(opaqueBmp));
+                enc.Save(fs);
+            }
+            RealUiTemplateStore.ImportImageAsTemplate(tplWs, "login", opaqueFile);
+            Check(RealUiTemplateStore.CountTemplates(tplWs) == 2, "Template count must be 2 after import");
+            var (loadedOpaque, opaqueHasAlpha) = RealUiTemplateStore.LoadTemplate(tplWs, "login");
+            Check(loadedOpaque != null && !opaqueHasAlpha,
+                "Opaque imported template must report HasTransparency=false");
+
+            Check(RealUiTemplateStore.DeleteTemplate(tplWs, "main"), "Delete existing template must return true");
+            Check(!RealUiTemplateStore.HasTemplate(tplWs, "main") && RealUiTemplateStore.CountTemplates(tplWs) == 1,
+                "Deleted template must be removed from store");
+        }
 
         Console.WriteLine("PASS: " + temp);
     }

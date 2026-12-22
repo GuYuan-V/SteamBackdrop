@@ -15,6 +15,8 @@
                         Padding="10,4" Margin="0,0,6,0" Click="BtnRefresh_Click"/>
                 <Button x:Name="BtnCopy" Content="复制" Style="{StaticResource FlatBtn}"
                         Padding="10,4" Margin="0,0,6,0" Click="BtnCopy_Click"/>
+                <Button x:Name="BtnClear" Content="清空" Style="{StaticResource FlatBtn}"
+                        Padding="10,4" Margin="0,0,6,0" Click="BtnClear_Click"/>
                 <Button x:Name="BtnOpenDir" Content="打开目录" Style="{StaticResource FlatBtn}"
                         Padding="10,4" Margin="0,0,6,0" Click="BtnOpenDir_Click"/>
                 <Button x:Name="BtnExportZip" Content="导出诊断包…" Style="{StaticResource PrimaryBtn}"
@@ -23,7 +25,7 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="日志来源" FontSize="12.5" FontWeight="SemiBold" Foreground="#ECEFF4"
                            VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <ComboBox x:Name="CmbLogSource" Width="230" SelectionChanged="CmbLogSource_SelectionChanged">
+                <ComboBox x:Name="CmbLogSource" Width="210" SelectionChanged="CmbLogSource_SelectionChanged">
                     <ComboBoxItem Content="软件日志 (app.log)" Tag="app"/>
                     <ComboBoxItem Content="安装器日志 (installer.log)" Tag="installer"/>
                     <ComboBoxItem Content="Steam 磁盘日志 (steam_mh.log)" Tag="steam_disk"/>

@@ -47,13 +47,15 @@ html.smh-enabled.smh-overlay body {
 #smh-bg-layer {
   position: fixed !important;
   inset: 0 !important;
-  z-index: 0 !important;
+  z-index: -1 !important;
   pointer-events: none !important;
   background-size: cover !important;
   background-position: var(--smh-bg-position, center center) !important;
   background-repeat: no-repeat !important;
   background-color: #edf3fa !important;
-  transition: background-image 0.3s ease, background-position 0.25s ease;
+  filter: var(--smh-page-bg-filter, none) !important;
+  transform: var(--smh-page-bg-transform, none) !important;
+  transition: background-image 0.3s ease, background-position 0.25s ease, filter 0.2s ease;
 }
 
 html.smh-enabled.smh-main #smh-bg-layer     { background-image: var(--smh-bg-main) !important; }
@@ -62,6 +64,112 @@ html.smh-enabled.smh-chat #smh-bg-layer     { background-image: var(--smh-bg-cha
 html.smh-enabled.smh-login #smh-bg-layer    { background-image: var(--smh-bg-login) !important; }
 html.smh-enabled.smh-settings #smh-bg-layer { background-image: var(--smh-bg-settings) !important; }
 html.smh-enabled.smh-overlay #smh-bg-layer  { background-image: var(--smh-bg-overlay) !important; }
+html.smh-enabled.smh-loading-active #smh-bg-layer { background-image: var(--smh-bg-loading, var(--smh-bg-login, var(--smh-bg-main))) !important; }
+
+#smh-scrim-layer {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 2 !important;
+  pointer-events: none !important;
+  overflow: hidden !important;
+}
+
+html.smh-enabled[data-smh-loader-mode="custom"] [data-smh-loader-host="1"] {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-width: var(--smh-loader-size, 72px) !important;
+  min-height: var(--smh-loader-size, 72px) !important;
+  animation: none !important;
+}
+html.smh-enabled[data-smh-loader-mode="custom"] [data-smh-loader-host="1"] > :not(.smh-loader-custom) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+html.smh-enabled[data-smh-loader-mode="custom"] [data-smh-loader-host="1"][data-smh-loader-compact="1"] {
+  min-width: 18px !important;
+  min-height: 18px !important;
+}
+html.smh-enabled[data-smh-loader-mode="custom"] [data-smh-loader-host="1"][data-smh-loader-compact="1"] > .smh-loader-custom {
+  width: 100% !important;
+  height: 100% !important;
+}
+html.smh-enabled[data-smh-loader-mode="custom"] img[alt="Steam Spinner"] {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+html.smh-enabled[data-smh-loader-mode="custom"] img[alt="Steam Spinner"][data-smh-loader-hidden="1"] {
+  display: none !important;
+}
+html.smh-enabled[data-smh-loader-mode="custom"] .SVGIcon_Throbber,
+html.smh-enabled[data-smh-loader-mode="custom"] svg[class*="Throbber"],
+html.smh-enabled[data-smh-loader-mode="custom"] .SteamLogoThrobber > :not(.smh-loader-custom),
+html.smh-enabled[data-smh-loader-mode="custom"] .WaitingForInterFaceReadyThrobber > :not(.smh-loader-custom),
+html.smh-enabled[data-smh-loader-mode="custom"] .largeThrobber > :not(.smh-loader-custom),
+html.smh-enabled[data-smh-loader-mode="custom"] .mediumThrobber > :not(.smh-loader-custom),
+html.smh-enabled[data-smh-loader-mode="custom"] .smallThrobber > :not(.smh-loader-custom),
+html.smh-enabled[data-smh-loader-mode="custom"] .throbber > :not(.smh-loader-custom) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+html.smh-enabled[data-smh-loader-mode="custom"] .STV_Logo .SVGIcon_Throbber,
+html.smh-enabled[data-smh-loader-mode="custom"] .STV_Logo svg[class*="Throbber"] {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+html.smh-enabled[data-smh-loader-mode="custom"] [data-smh-loader-hidden="1"] {
+  display: none !important;
+}
+.smh-loader-custom[data-smh-spinner-replacement="1"] {
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  transform: none !important;
+  margin: 0 auto 12px auto !important;
+  flex: 0 0 auto !important;
+}
+.smh-loader-custom {
+  position: absolute !important;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  width: var(--smh-loader-size, 72px) !important;
+  height: var(--smh-loader-size, 72px) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+}
+.smh-loader-custom img,
+.smh-loader-custom video { width: 100% !important; height: 100% !important; object-fit: contain !important; }
+.smh-loader-custom[data-smh-loader-type="ring"] span:nth-child(1),
+.smh-loader-custom[data-smh-loader-type="ring"] span:nth-child(2) { position: absolute; border-radius: 50%; border: 3px solid transparent; box-sizing: border-box; }
+.smh-loader-custom[data-smh-loader-type="ring"] span:nth-child(1) { inset: 0; border-top-color: var(--smh-loader-color, var(--smh-accent)); border-right-color: var(--smh-loader-color, var(--smh-accent)); animation: smh-spin var(--smh-loader-speed, 1200ms) linear infinite; }
+.smh-loader-custom[data-smh-loader-type="ring"] span:nth-child(2) { inset: 18%; opacity: 0.72; border-bottom-color: var(--smh-loader-color, var(--smh-accent)); border-left-color: var(--smh-loader-color, var(--smh-accent)); animation: smh-spin calc(var(--smh-loader-speed, 1200ms) * 0.75) linear infinite reverse; }
+.smh-loader-custom[data-smh-loader-type="pulse"] span { position: absolute; inset: 10%; border-radius: 50%; background: var(--smh-loader-color, var(--smh-accent)); animation: smh-pulse var(--smh-loader-speed, 1200ms) ease-in-out infinite; }
+.smh-loader-custom[data-smh-loader-type="pulse"] span:nth-child(2) { animation-delay: calc(var(--smh-loader-speed, 1200ms) * -0.5); }
+.smh-loader-custom[data-smh-loader-type="dots"] { gap: 12%; }
+.smh-loader-custom[data-smh-loader-type="dots"] span { width: 20%; height: 20%; border-radius: 50%; background: var(--smh-loader-color, var(--smh-accent)); animation: smh-bounce var(--smh-loader-speed, 1200ms) ease-in-out infinite; }
+.smh-loader-custom[data-smh-loader-type="dots"] span:nth-child(2) { animation-delay: 0.16s; }
+.smh-loader-custom[data-smh-loader-type="dots"] span:nth-child(3) { animation-delay: 0.32s; }
+.smh-loader-custom[data-smh-loader-type="bars"] { gap: 9%; }
+.smh-loader-custom[data-smh-loader-type="bars"] span { width: 11%; height: 70%; border-radius: 999px; background: var(--smh-loader-color, var(--smh-accent)); animation: smh-bars var(--smh-loader-speed, 1200ms) ease-in-out infinite; }
+.smh-loader-custom[data-smh-loader-type="bars"] span:nth-child(2) { animation-delay: 0.1s; }
+.smh-loader-custom[data-smh-loader-type="bars"] span:nth-child(3) { animation-delay: 0.2s; }
+.smh-loader-custom[data-smh-loader-type="bars"] span:nth-child(4) { animation-delay: 0.3s; }
+.smh-loader-custom[data-smh-loader-type="bars"] span:nth-child(5) { animation-delay: 0.4s; }
+.smh-loader-custom[data-smh-loader-type="orbit"] span { position: absolute; inset: 0; border-radius: 50%; animation: smh-orbit var(--smh-loader-speed, 1200ms) linear infinite; }
+.smh-loader-custom[data-smh-loader-type="orbit"] span::before { content: ""; position: absolute; top: 0; left: 50%; width: 16%; height: 16%; border-radius: 50%; background: var(--smh-loader-color, var(--smh-accent)); transform: translate(-50%, -20%); box-shadow: 0 0 10px var(--smh-loader-color, var(--smh-accent)); }
+.smh-loader-custom[data-smh-loader-type="orbit"] span:nth-child(2) { animation-delay: calc(var(--smh-loader-speed, 1200ms) * -0.33); opacity: 0.72; }
+.smh-loader-custom[data-smh-loader-type="orbit"] span:nth-child(3) { animation-delay: calc(var(--smh-loader-speed, 1200ms) * -0.66); opacity: 0.45; }
+@keyframes smh-spin   { to { transform: rotate(360deg); } }
+@keyframes smh-orbit  { to { transform: rotate(360deg); } }
+@keyframes smh-pulse  { 0%, 100% { transform: scale(0.35); opacity: 0.9; } 50% { transform: scale(1); opacity: 0.12; } }
+@keyframes smh-bounce { 0%, 80%, 100% { transform: translateY(0); opacity: 0.55; } 40% { transform: translateY(-75%); opacity: 1; } }
+@keyframes smh-bars   { 0%, 100% { transform: scaleY(0.32); opacity: 0.55; } 50% { transform: scaleY(1); opacity: 1; } }
 
 #smh-bg-video {
   position: absolute !important;
@@ -79,13 +187,12 @@ html.smh-enabled.smh-overlay #smh-bg-layer  { background-image: var(--smh-bg-ove
   position: absolute;
   inset: 0;
   z-index: 1;
-  background: rgba(255, 255, 255, var(--smh-global-alpha));
+  background: rgba(255, 255, 255, var(--smh-page-scrim, var(--smh-global-alpha)));
   pointer-events: none;
 }
 
-html.smh-enabled body > *:not(#smh-bg-layer) {
-  position: relative;
-  z-index: 1;
+html.smh-enabled body {
+  isolation: isolate;
 }
 
 /* 保留 Steam 透明拖拽覆盖层清晰（防止好友用户名模糊） */
@@ -106,13 +213,21 @@ html.smh-enabled .chatTitleBar {
 html.smh-enabled [data-smh-surface="clear"] {
   background-color: transparent !important;
   background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.smh-enabled [data-smh-clear-pseudo="1"]::before,
+html.smh-enabled [data-smh-clear-pseudo="1"]::after {
+  background-image: none !important;
+  background-color: transparent !important;
 }
 
 html.smh-enabled.smh-transparent-sidebar [data-smh-surface="sidebar"] {
   background-color: rgba(246, 249, 253, var(--smh-sidebar-alpha, 0.88)) !important;
   background-image: none !important;
-  backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(125%) !important;
-  -webkit-backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(125%) !important;
+  backdrop-filter: var(--smh-gamelist-backdrop, blur(var(--smh-gamelist-blur, 10px)) saturate(125%)) !important;
+  -webkit-backdrop-filter: var(--smh-gamelist-backdrop, blur(var(--smh-gamelist-blur, 10px)) saturate(125%)) !important;
   border-right: 1px solid rgba(15, 23, 42, 0.10) !important;
   color: #182230 !important;
 }
@@ -120,8 +235,8 @@ html.smh-enabled.smh-transparent-sidebar [data-smh-surface="sidebar"] {
 html.smh-enabled [data-smh-surface="maincontent"] {
   background-color: rgba(252, 253, 255, var(--smh-maincontent-alpha, 0.86)) !important;
   background-image: none !important;
-  backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(120%) !important;
-  -webkit-backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(120%) !important;
+  backdrop-filter: var(--smh-maincontent-backdrop, blur(var(--smh-maincontent-blur, 12px)) saturate(120%)) !important;
+  -webkit-backdrop-filter: var(--smh-maincontent-backdrop, blur(var(--smh-maincontent-blur, 12px)) saturate(120%)) !important;
   color: #182230 !important;
 }
 
@@ -130,8 +245,8 @@ html.smh-enabled .TitleBar:not(.title-area):not(.chatTitleBar),
 html.smh-enabled .friendListHeaderContainer {
   background: rgba(240, 245, 251, 0.92) !important;
   background-image: none !important;
-  backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(120%) !important;
-  -webkit-backdrop-filter: blur(var(--smh-gamelist-blur, 10px)) saturate(120%) !important;
+  backdrop-filter: var(--smh-header-backdrop, blur(var(--smh-gamelist-blur, 10px)) saturate(120%)) !important;
+  -webkit-backdrop-filter: var(--smh-header-backdrop, blur(var(--smh-gamelist-blur, 10px)) saturate(120%)) !important;
   border-color: rgba(15, 23, 42, 0.10) !important;
   color: #182230 !important;
 }
@@ -254,6 +369,76 @@ html.smh-enabled .DialogBody {
   background: rgba(255, 255, 255, 0.90) !important;
   color: #182230 !important;
   border-color: #d8e1ec !important;
+}
+
+html.smh-enabled.smh-chat .chatHistoryScroll {
+  background-color: rgba(252, 253, 255, var(--smh-maincontent-alpha, 0.86)) !important;
+  backdrop-filter: var(--smh-maincontent-backdrop, blur(var(--smh-maincontent-blur, 12px)) saturate(120%)) !important;
+  -webkit-backdrop-filter: var(--smh-maincontent-backdrop, blur(var(--smh-maincontent-blur, 12px)) saturate(120%)) !important;
+}
+
+html.smh-enabled .chatWindow .chatEntry {
+  background-color: rgba(244, 248, 253, var(--smh-input-alpha, 0.82)) !important;
+  backdrop-filter: var(--smh-header-backdrop, blur(var(--smh-gamelist-blur, 8px)) saturate(118%)) !important;
+  -webkit-backdrop-filter: var(--smh-header-backdrop, blur(var(--smh-gamelist-blur, 8px)) saturate(118%)) !important;
+}
+
+html.smh-enabled .ChatMessageBlock {
+  background-color: rgba(255, 255, 255, var(--smh-chat-msg-alpha, 0.78)) !important;
+  backdrop-filter: var(--smh-chat-msg-backdrop, none) !important;
+  -webkit-backdrop-filter: var(--smh-chat-msg-backdrop, none) !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  border-radius: var(--smh-radius, 8px) !important;
+  padding: 6px 10px !important;
+  margin: 4px 6px !important;
+  box-sizing: border-box !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled .ChatMessageBlock .msgText {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .speakerTimeStamp,
+html.smh-enabled .FriendChatTimeStamp,
+html.smh-enabled .msg.ChatMessageInvite .invitedTimeLabel,
+html.smh-enabled .Invite_ExpireTime {
+  color: #475569 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .ChatMessageBlock.SingletonMsg .FriendChatTimeStamp {
+  background: transparent !important;
+}
+
+html.smh-enabled .msg.timeDivision {
+  color: #334155 !important;
+  text-shadow: none !important;
+  background-color: rgba(255, 255, 255, var(--smh-chat-msg-alpha, 0.78)) !important;
+  backdrop-filter: var(--smh-chat-msg-backdrop, none) !important;
+  -webkit-backdrop-filter: var(--smh-chat-msg-backdrop, none) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-radius: 999px !important;
+  padding: 2px 12px !important;
+  margin: 6px 8px !important;
+  height: auto !important;
+  min-height: 20px !important;
+  align-items: center !important;
+}
+
+html.smh-enabled .msg.timeDivision .horizDivider,
+html.smh-enabled .msg.timeDivision .preHorizDivider {
+  background-color: rgba(15, 23, 42, 0.16) !important;
+}
+
+html.smh-enabled .msg div.ChatMessageOpenGraph,
+html.smh-enabled .msg div.SteamPublishedFile {
+  background: rgba(255, 255, 255, var(--smh-chat-msg-alpha, 0.78)) !important;
+  backdrop-filter: var(--smh-chat-msg-backdrop, none) !important;
+  -webkit-backdrop-filter: var(--smh-chat-msg-backdrop, none) !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  color: #182230 !important;
 }
 
 /* 好友列表：游戏中 / 在线 / 离开 / 离线状态文字与分组标题、顶底栏 */
@@ -676,6 +861,7 @@ html.smh-enabled.smh-store:not(.smh-store-bg) body {
 html.smh-enabled.smh-store.smh-store-bg,
 html.smh-enabled.smh-store.smh-store-bg body,
 html.smh-enabled.smh-store.smh-store-bg body.v6,
+html.smh-enabled.smh-store.smh-store-bg body.v7,
 html.smh-enabled.smh-store.smh-store-bg body.flat_page,
 html.smh-enabled.smh-store.smh-store-bg body.responsive_page,
 html.smh-enabled.smh-store.smh-store-bg .responsive_page_frame,
@@ -683,6 +869,12 @@ html.smh-enabled.smh-store.smh-store-bg .responsive_page_content,
 html.smh-enabled.smh-store.smh-store-bg .page_content_ctn,
 html.smh-enabled.smh-store.smh-store-bg .home_page_body_ctn,
 html.smh-enabled.smh-store.smh-store-bg .home_page_content,
+html.smh-enabled.smh-store.smh-store-bg .home_tab_bg_ctn,
+html.smh-enabled.smh-store.smh-store-bg .top_new_releases_background,
+html.smh-enabled.smh-store.smh-store-bg .sale_page_background,
+html.smh-enabled.smh-store.smh-store-bg .home_page_content_ctn,
+html.smh-enabled.smh-store.smh-store-bg .game_page_background,
+html.smh-enabled.smh-store.smh-store-bg .home_ctn,
 html.smh-enabled.smh-store.smh-store-bg .responsive_page_template_content,
 html.smh-enabled.smh-store.smh-store-bg .page_background_holder {
   background: transparent !important;
@@ -692,9 +884,8 @@ html.smh-enabled.smh-store.smh-store-bg .page_background_holder {
   color-scheme: light !important;
 }
 
-html.smh-enabled.smh-store.smh-store-bg body > *:not(#smh-bg-layer) {
-  position: relative;
-  z-index: 1;
+html.smh-enabled.smh-store.smh-store-bg body {
+  isolation: isolate;
 }
 
 /* 顶栏、导航与子菜单 */
@@ -710,6 +901,17 @@ html.smh-enabled.smh-store .responsive_header {
   border-color: #d7e1ec !important;
   color: #182230 !important;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06) !important;
+}
+
+html.smh-enabled.smh-store.smh-store-bg #global_header,
+html.smh-enabled.smh-store.smh-store-bg #global_header .content,
+html.smh-enabled.smh-store.smh-store-bg .store_header,
+html.smh-enabled.smh-store.smh-store-bg .store_nav_bg,
+html.smh-enabled.smh-store.smh-store-bg .store_nav,
+html.smh-enabled.smh-store.smh-store-bg #store_nav_area,
+html.smh-enabled.smh-store.smh-store-bg .responsive_header {
+  background: rgba(255, 255, 255, var(--smh-store-header-alpha, var(--smh-store-alpha, 0.90))) !important;
+  backdrop-filter: blur(var(--smh-store-blur, var(--smh-gamelist-blur, 10px))) saturate(115%) !important;
 }
 
 html.smh-enabled.smh-store .store_nav .tab > span,
@@ -728,7 +930,7 @@ html.smh-enabled.smh-store .store_nav .tab > span:hover {
 }
 
 /* 商店卡片、列表项、描述区、购买区、社区卡片 */
-html.smh-enabled.smh-store .home_ctn,
+html.smh-enabled.smh-store:not(.smh-store-bg) .home_ctn,
 html.smh-enabled.smh-store .home_cluster_ctn,
 html.smh-enabled.smh-store .carousel_container,
 html.smh-enabled.smh-store .home_tabs_content,
@@ -764,7 +966,7 @@ html.smh-enabled.smh-store .profile_customization,
 html.smh-enabled.smh-store .profile_customization_block {
   background: rgba(255, 255, 255, var(--smh-store-alpha, var(--smh-maincontent-alpha, 0.86))) !important;
   background-image: none !important;
-  backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(115%) !important;
+  backdrop-filter: blur(var(--smh-store-blur, var(--smh-maincontent-blur, 12px))) saturate(115%) !important;
   border-color: #d6e0ec !important;
   color: #182230 !important;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
@@ -955,7 +1157,7 @@ html.smh-enabled.smh-store .commentthread_area,
 html.smh-enabled.smh-store .commentthread_entry {
   background: rgba(255, 255, 255, var(--smh-store-alpha, var(--smh-maincontent-alpha, 0.86))) !important;
   background-image: none !important;
-  backdrop-filter: blur(var(--smh-maincontent-blur, 12px)) saturate(115%) !important;
+  backdrop-filter: blur(var(--smh-store-blur, var(--smh-maincontent-blur, 12px))) saturate(115%) !important;
   border: 1px solid #d6e0ec !important;
   color: #182230 !important;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;

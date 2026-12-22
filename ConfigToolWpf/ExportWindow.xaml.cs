@@ -10,7 +10,9 @@ public partial class ExportWindow : Window
     private void Entry_Click(object sender, RoutedEventArgs e) =>
         FormatHint.Text = IncludeEntry
             ? @"包含 steamui\index.html。仅用于同版本 Steam，复制前先退出并备份原页面。覆盖后会修改 Steam 入口文件。"
-            : @"默认仅导出 steamui\steam_mh_static，推荐运行「美化包安装器.exe」合并导入（不会覆盖已有主题）。";
+            : IncludeInstaller
+                ? @"默认仅导出 steamui\steam_mh_static，推荐运行「美化包安装器.exe」合并导入（不会覆盖已有主题）。"
+                : @"仅导出 steamui\steam_mh_static 与安装说明.txt（未附带安装器），请按说明手动合并或使用制作器「快速导入 Steam」。";
     public string[] SelectedPacks => Choices.Children.OfType<CheckBox>()
         .Where(box => box.IsChecked == true).Select(box => (string)box.Tag).ToArray();
 
@@ -21,7 +23,12 @@ public partial class ExportWindow : Window
         {
             bool primary = name == current;
             var box = new CheckBox {
-                Tag = name, Content = primary ? $"{name}    ·    默认" : name,
+                Tag = name,
+                Content = new System.Windows.Controls.TextBlock
+                {
+                    Text = primary ? $"{name}    ·    默认" : name,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                },
                 ToolTip = name, IsChecked = primary, IsEnabled = !primary, Margin = new Thickness(0, 6, 0, 6)
             };
             box.Click += (_, _) => UpdateCount();

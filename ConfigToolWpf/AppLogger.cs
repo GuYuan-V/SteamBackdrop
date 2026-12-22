@@ -114,6 +114,46 @@ public static class AppLogger
         }
     }
 
+    public static bool ClearLogFile(string dir, string fileName, bool alsoRemoveBackup = true)
+    {
+        if (string.IsNullOrWhiteSpace(dir)) return false;
+        string safeFile = Path.GetFileName(string.IsNullOrWhiteSpace(fileName) ? "app.log" : fileName.Trim());
+        if (string.IsNullOrEmpty(safeFile)) return false;
+        string logPath = Path.Combine(dir, safeFile);
+        string prevPath = Path.Combine(dir, safeFile + ".1");
+        bool cleared = false;
+        lock (WriteLock)
+        {
+            if (File.Exists(logPath))
+            {
+                using var fs = new FileStream(logPath, FileMode.Truncate, FileAccess.Write, FileShare.ReadWrite);
+                cleared = true;
+            }
+            if (alsoRemoveBackup && File.Exists(prevPath))
+            {
+                File.Delete(prevPath);
+                cleared = true;
+            }
+        }
+        return cleared;
+    }
+
+    public static bool ClearSteamLog(string? steamDir)
+    {
+        string path = FindSteamLogPath(steamDir);
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+        lock (WriteLock)
+        {
+            using var fs = new FileStream(path, FileMode.Truncate, FileAccess.Write, FileShare.ReadWrite);
+            string prev = Path.Combine(Path.GetDirectoryName(path)!, "steam_mh.prev.log");
+            if (File.Exists(prev))
+            {
+                try { File.Delete(prev); } catch { }
+            }
+        }
+        return true;
+    }
+
     public static string FindSteamLogPath(string? steamDir)
     {
         if (string.IsNullOrWhiteSpace(steamDir)) return "";

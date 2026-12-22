@@ -111,9 +111,9 @@
         </DockPanel>
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.47*" MinWidth="510"/>
+                <ColumnDefinition Width="1.47*" MinWidth="440"/>
                 <ColumnDefinition Width="10"/>
-                <ColumnDefinition Width="*" MinWidth="300"/>
+                <ColumnDefinition Width="*" MinWidth="270"/>
             </Grid.ColumnDefinitions>
             <ContentControl x:Name="StyleHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                             Visibility="Collapsed" Focusable="False"/>
@@ -173,8 +173,8 @@
                             <ComboBoxItem Content="选择页面"/>
                         </ComboBox>
                         <Grid>
-                            <TextBlock x:Name="MockLabel" VerticalAlignment="Center" Text="导航样式示例" Foreground="#ABB8C9"/>
-                            <ComboBox x:Name="Sources" SelectionChanged="Sources_Changed" MaxDropDownHeight="260"
+                            <TextBlock x:Name="MockLabel" VerticalAlignment="Center" Text="导航样式示例" Foreground="#ABB8C9" Visibility="Collapsed"/>
+                            <ComboBox x:Name="Sources" SelectionChanged="Sources_Changed" MaxDropDownHeight="260" Visibility="Collapsed"
                                       ToolTip="选择 Steam 主窗口、好友、聊天或设置等已打开的窗口"/>
                         </Grid>
                     </DockPanel>

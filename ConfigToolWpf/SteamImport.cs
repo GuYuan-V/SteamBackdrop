@@ -19,12 +19,26 @@ public sealed class SteamImport(string steam, string workspace, string name, boo
         string rev = Guid.NewGuid().ToString("N");
         string ui = Path.Combine(steam, "steamui");
         string index = Path.Combine(ui, "index.html");
-        string previousHtml = File.ReadAllText(index);
+        string previousHtml = File.Exists(index) ? File.ReadAllText(index) : "";
         bool dllMode = File.Exists(Path.Combine(steam, "version.dll"));
-        bool changeIndex = !dllMode && previousHtml == ModePatchManager.StripEntry(previousHtml);
+        bool changeIndex = !dllMode && File.Exists(index) && previousHtml == ModePatchManager.StripEntry(previousHtml);
         if (changeIndex && (!installEntry || lastRevision != null))
             throw new IOException("未找到美化入口。独立导入不会修改 Steam 原文件，请先安装入口或导出独立样式包。");
-        var (html, version) = ModePatchManager.ReadTemplate(steam, rev);
+        string html = "";
+        string version = "unknown";
+        if (changeIndex)
+        {
+            (html, version) = ModePatchManager.ReadTemplate(steam, rev);
+        }
+        else
+        {
+            string clFile = Path.Combine(ui, "changelist.txt");
+            if (File.Exists(clFile))
+            {
+                string rawCl = File.ReadAllText(clFile).Trim();
+                if (!string.IsNullOrEmpty(rawCl) && rawCl.All(char.IsLetterOrDigit)) version = rawCl;
+            }
+        }
         string assets = Path.Combine(ui, "steam_mh_static");
         string bundle = Path.Combine(assets, "bundle.json");
         string stamp = Path.Combine(assets, "revision.json");
@@ -38,7 +52,7 @@ public sealed class SteamImport(string steam, string workspace, string name, boo
                 throw new IOException($"目标目录是链接，无法保证写入范围：{dir}");
 
         var old = File.Exists(bundle) ? JsonNode.Parse(File.ReadAllText(bundle))?.AsObject() : null;
-        if (lastRevision != null && (old?["rev"]?.ToString() != lastRevision || previousHtml != installedHtml))
+        if (lastRevision != null && (old?["rev"]?.ToString() != lastRevision || (changeIndex && previousHtml != installedHtml)))
             throw new IOException("检测到 Steam 页面或已安装的合集发生变化，请检查版本后重新导入。");
 
         var packs = new JsonArray();
@@ -124,11 +138,18 @@ public sealed class SteamImport(string steam, string workspace, string name, boo
             string target = Path.Combine(mediaDir, file);
             if (File.Exists(target) && new FileInfo(target).Length == new FileInfo(source).Length) continue;
             string temp = target + "." + rev + ".tmp";
-            File.Copy(source, temp);
-            File.Move(temp, target, true);
+            try
+            {
+                File.Copy(source, temp, true);
+                File.Move(temp, target, true);
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
         }
         // A large video copy may outlast a client update. Never replace a changed entry point.
-        if (File.ReadAllText(index) != previousHtml) throw new IOException("Steam 页面已更新，请重新导入。");
+        if (changeIndex && File.ReadAllText(index) != previousHtml) throw new IOException("Steam 页面已更新，请重新导入。");
         if (changeBoot) EffectFiles.AtomicWrite(boot, loader);
         if (changeRuntime) EffectFiles.AtomicWrite(runtime, adapter);
         if (changeStyle)

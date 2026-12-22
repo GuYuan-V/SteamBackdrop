@@ -7,6 +7,15 @@
 #include <cstdio>
 #include <cwctype>
 
+#ifndef STEAMBACKDROP_DLL_VERSION
+#define STEAMBACKDROP_DLL_VERSION "1.0.0"
+#endif
+#ifndef STEAMBACKDROP_DLL_BUILD_UTC
+#define STEAMBACKDROP_DLL_BUILD_UTC "0"
+#endif
+extern "C" volatile const char kSteamBackdropDllMeta[] =
+    "STEAMBACKDROP_DLL_META|ver=" STEAMBACKDROP_DLL_VERSION "|utc=" STEAMBACKDROP_DLL_BUILD_UTC "|";
+
 // ============================================================
 // Real System32\version.dll function pointers (used by version_proxy.S)
 // ============================================================
@@ -121,12 +130,17 @@ void LogInfo(const char* fmt, ...) {
     if (n <= 0) return;
 
     EnterCriticalSection(&g_logCs);
-    HANDLE h = CreateFileW(g_logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                           nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h != INVALID_HANDLE_VALUE) {
-        DWORD written = 0;
-        WriteFile(h, line, static_cast<DWORD>(n), &written, nullptr);
-        CloseHandle(h);
+    static DWORD g_logBytesWritten = 0;
+    constexpr DWORD kMaxSessionLogBytes = 2 * 1024 * 1024;
+    if (g_logBytesWritten < kMaxSessionLogBytes) {
+        HANDLE h = CreateFileW(g_logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            if (WriteFile(h, line, static_cast<DWORD>(n), &written, nullptr))
+                g_logBytesWritten += written;
+            CloseHandle(h);
+        }
     }
     LeaveCriticalSection(&g_logCs);
 }
@@ -250,22 +264,33 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
             DWORD attr = GetFileAttributesW(legacyThemeDir.c_str());
             bool hasLegacyDir = (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) != 0);
             std::wstring staticDir = steamDir + L"\\steamui\\steam_mh_static";
+            DWORD staticAttr = GetFileAttributesW(staticDir.c_str());
+            bool hasStaticDir = (staticAttr != INVALID_FILE_ATTRIBUTES) && ((staticAttr & FILE_ATTRIBUTE_DIRECTORY) != 0);
             bool hasStaticBundle = steam_mh::FileExistsW(staticDir + L"\\bundle.json");
-            if (hasLegacyDir || hasStaticBundle) {
-                steam_mh::g_state.steamDir = steamDir;
-                steam_mh::g_state.themeDir = hasLegacyDir ? legacyThemeDir : staticDir;
-                std::wstring logFile = steam_mh::g_state.themeDir + L"\\steam_mh.log";
-                steam_mh::LogInit(logFile);
-                steam_mh::LogInfo("=== SteamBackdrop Proxy DLL Loaded (x64, built %s %s) ===", __DATE__, __TIME__);
-                steam_mh::LogInfo("[Init] mode=%s steamDir=%s themeDir=%s logPath=%s",
-                                  hasLegacyDir ? "legacy steam_mh" : "static bundle.json",
-                                  steam_mh::WideToUtf8(steamDir).c_str(),
-                                  steam_mh::WideToUtf8(steam_mh::g_state.themeDir).c_str(),
-                                  steam_mh::WideToUtf8(logFile).c_str());
-                steam_mh::InstallProcessHooks();
-                steam_mh::g_workerThread = CreateThread(
-                    nullptr, 0, &steam_mh::WorkerThreadProc, nullptr, 0, nullptr);
-            }
+            bool hasLegacyActive = hasLegacyDir && steam_mh::FileExistsW(legacyThemeDir + L"\\active.json");
+            bool useLegacy = hasLegacyActive && !hasStaticDir && !hasStaticBundle;
+
+            // Always initialize hooks & worker in steam.exe when version.dll is present,
+            // so importing a pack after enabling Scheme A activates immediately without an extra restart.
+            steam_mh::g_state.steamDir = steamDir;
+            steam_mh::g_state.themeDir = useLegacy ? legacyThemeDir : staticDir;
+            CreateDirectoryW(steam_mh::g_state.themeDir.c_str(), nullptr);
+            std::wstring logFile = steam_mh::g_state.themeDir + L"\\steam_mh.log";
+            steam_mh::LogInit(logFile);
+            steam_mh::LogInfo("=== SteamBackdrop Proxy DLL Loaded (x64, built %s %s) ===", __DATE__, __TIME__);
+            steam_mh::LogInfo("[Init] meta=%s", const_cast<const char*>(kSteamBackdropDllMeta));
+            steam_mh::LogInfo("[Init] mode=%s steamDir=%s themeDir=%s logPath=%s",
+                              useLegacy ? "legacy steam_mh" : (hasStaticBundle ? "static bundle.json" : "static standby"),
+                              steam_mh::WideToUtf8(steamDir).c_str(),
+                              steam_mh::WideToUtf8(steam_mh::g_state.themeDir).c_str(),
+                              steam_mh::WideToUtf8(logFile).c_str());
+            // Pin module so FreeLibrary cannot unmap code while hooked IAT entries are active.
+            HMODULE pinned = nullptr;
+            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                               reinterpret_cast<LPCWSTR>(&DllMain), &pinned);
+            steam_mh::InstallProcessHooks();
+            steam_mh::g_workerThread = CreateThread(
+                nullptr, 0, &steam_mh::WorkerThreadProc, nullptr, 0, nullptr);
         }
     } else if (fdwReason == DLL_PROCESS_DETACH) {
         steam_mh::g_state.stopRequested.store(true);

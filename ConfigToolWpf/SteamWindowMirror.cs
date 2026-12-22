@@ -65,6 +65,7 @@ public sealed class SteamWindowMirror : IDisposable
         _area = area;
         _steamDir = steamDir;
         _owner.Closed += OwnerClosed;
+        _owner.DpiChanged += OwnerDpiChanged;
     }
 
     internal static DateTime? ClientStartTime(string steamDir)
@@ -110,6 +111,30 @@ public sealed class SteamWindowMirror : IDisposable
         }, IntPtr.Zero);
         return windows.OrderBy(w => w.Title != "Steam")
             .ThenBy(w => w.Minimized).ThenBy(w => w.Title).ThenBy(w => w.Handle.ToInt64()).ToList();
+    }
+
+    internal static List<SteamWindowInfo> ListWindowsInZOrder(string steamDir)
+    {
+        if (!Path.IsPathFullyQualified(steamDir) || !Directory.Exists(steamDir)) return [];
+        var candidates = new HashSet<int>();
+        foreach (string name in new[] { "steam", "steamwebhelper" })
+        {
+            foreach (var process in Process.GetProcessesByName(name))
+            {
+                using (process) candidates.Add(process.Id);
+            }
+        }
+        if (candidates.Count == 0) return [];
+
+        var windows = new List<SteamWindowInfo>();
+        EnumWindows((handle, _) =>
+        {
+            GetWindowThreadProcessId(handle, out int id);
+            if (candidates.Contains(id) && Inspect(handle, steamDir) is { } info)
+                windows.Add(info);
+            return true;
+        }, IntPtr.Zero);
+        return windows;
     }
 
     private static SteamWindowInfo? Inspect(IntPtr handle, string steamDir)
@@ -224,6 +249,36 @@ public sealed class SteamWindowMirror : IDisposable
         _thumbnail = _source = IntPtr.Zero;
     }
 
+    public void UpdateBounds()
+    {
+        if (_disposed || _thumbnail == IntPtr.Zero || _source == IntPtr.Zero) return;
+        try
+        {
+            IntPtr destination = new WindowInteropHelper(_owner).Handle;
+            if (destination == IntPtr.Zero || !_area.IsVisible || _owner.WindowState == WindowState.Minimized ||
+                Window.GetWindow(_area) != _owner || _area.ActualWidth < 1 || _area.ActualHeight < 1 ||
+                !IsWindowVisible(_source) || IsIconic(_source))
+            {
+                Unregister();
+                return;
+            }
+            Check(DwmQueryThumbnailSourceSize(_thumbnail, out var size), "无法获取 Steam 窗口尺寸");
+            var properties = new ThumbnailProperties
+            {
+                Flags = 0x1 | 0x8, // DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE
+                Destination = GetBounds(destination, size),
+                Visible = 1
+            };
+            Check(DwmUpdateThumbnailProperties(_thumbnail, ref properties), "无法刷新 Steam 窗口镜像");
+        }
+        catch
+        {
+            Unregister();
+        }
+    }
+
+    private void OwnerDpiChanged(object sender, System.Windows.DpiChangedEventArgs e) => UpdateBounds();
+
     private void OwnerClosed(object? sender, EventArgs e) => Dispose();
 
     public void Dispose()
@@ -231,6 +286,7 @@ public sealed class SteamWindowMirror : IDisposable
         if (_disposed) return;
         _disposed = true;
         _owner.Closed -= OwnerClosed;
+        _owner.DpiChanged -= OwnerDpiChanged;
         Unregister();
     }
 
@@ -240,7 +296,7 @@ public sealed class SteamWindowMirror : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect { public int Left, Top, Right, Bottom; }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private struct ThumbnailProperties
     {
         public uint Flags;

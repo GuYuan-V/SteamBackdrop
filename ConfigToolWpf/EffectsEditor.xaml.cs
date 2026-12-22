@@ -80,6 +80,7 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
     {
         if (StringComparer.OrdinalIgnoreCase.Equals(_steamDir, directory)) return;
         _steamDir = directory;
+        _refreshGen++;
         DropMirror();
         _target = SteamView.Any;
         SetPage(null);
@@ -141,6 +142,17 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
                 if (_closed || IsLive || !IsVisible || args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
                 PreviewState.Text = args.IsSuccess ? "模拟预览" : "加载失败";
             };
+            view.ProcessFailed += (_, args) =>
+            {
+                AppLogger.Warn("EffectsEditor", $"WebView2 ProcessFailed kind={args.ProcessFailedKind}");
+                _ready = false;
+                if (!_closed && !IsLive)
+                {
+                    PreviewState.Text = "预览进程异常";
+                    PreviewUnavailable.Text = "本地模拟预览进程已退出，请点击「刷新」重试。";
+                    Preview.Visibility = Visibility.Collapsed;
+                }
+            };
             _ready = true;
             RenderPreview();
         }
@@ -148,7 +160,7 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
         {
             if (_closed) return;
             Preview.Visibility = Visibility.Collapsed;
-            PreviewState.Text = "预览不可用";
+            if (!IsLive) PreviewState.Text = "预览不可用";
             PreviewUnavailable.Text = $"无法启动 WebView2，仍可编辑和保存文件。\n{ex.Message}";
         }
         finally { _startingMock = false; }
@@ -229,7 +241,9 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
         StyleHost.Visibility = Visibility.Visible;
         BtnCode.Style = BtnStyles.Style = BtnPaste.Style = (Style)FindResource("FlatBtn");
         (pane == _styles ? BtnStyles : BtnPaste).Style = (Style)FindResource("PrimaryBtn");
-        Status.Text = "原版样式只读。修改属性后点「插入覆盖规则」写入草稿，刷新只重读样式和预览。";
+        Status.Text = pane == _styles
+            ? "原版样式只读。修改属性后点「插入覆盖规则」写入草稿，刷新只重读样式和预览。"
+            : "已载入粘贴的选取样式。修改属性后点「插入覆盖规则」写入草稿。";
     }
 
     public void ShowOriginalStyles()
@@ -259,7 +273,13 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
             }
             ShowStyles(_pasted);
         }
-        catch (Exception ex) { Status.Text = $"无法粘贴样式：{ex.Message}"; }
+        catch (Exception ex)
+        {
+            Status.Text = $"无法粘贴样式：{ex.Message}";
+            MessageBox.Show(Window.GetWindow(this),
+                $"无法读取或解析剪贴板中的样式：\n{ex.Message}\n\n请先在 Steam 主窗口点「美化包 → 选取样式」，点击目标元素后点「复制为 CSS」或「复制规则」。",
+                "粘贴选取样式", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
     }
 
     private void OpenOverrides_Click(object sender, RoutedEventArgs e) => OpenOverrides("");
@@ -521,8 +541,10 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
                 doc.Saved = doc.Editor.Text;
                 doc.Refresh();
             }
-            if (!automatic && CodePanel.Visibility == Visibility.Visible)
-                Status.Text = _syncing ? "效果文件已保存，正在同步到 Steam。" : "效果文件已保存。开启实时同步后，Steam 将自动更新。";
+            if (CodePanel.Visibility == Visibility.Visible)
+                Status.Text = automatic
+                    ? (_syncing ? "已自动保存，正在同步到 Steam。" : "已自动保存。")
+                    : (_syncing ? "效果文件已保存，正在同步到 Steam。" : "效果文件已保存。开启实时同步后，Steam 将自动更新。");
             return true;
         }
         catch (Exception ex)
@@ -551,7 +573,7 @@ public partial class EffectsEditor : System.Windows.Controls.UserControl, IDispo
     public void SetAutoSave(bool enabled) => AutoSave.IsChecked = enabled;
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
-        if (_closed) return;
+        if (_closed || ViewMode.SelectedIndex < 0) return;
         if (IsLive)
         {
             DropMirror();
