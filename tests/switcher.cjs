@@ -1071,3 +1071,67 @@ test('Steam 内快速微调：实时同步多窗口与商店载荷、按包持�
   await expect(nextTweaker).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('库筛选条件浮层不被右侧主面板遮挡、保持高可读底色并在恢复原版时完整清理', async t => {
+  const bundle = catalog();
+  bundle.packs[0].varsCss = ':root { --smh-sidebar-alpha: 0.25; --smh-gamelist-blur: 6px; --smh-gamelist-backdrop: blur(6px) saturate(118%); --smh-maincontent-alpha: 0.35; --smh-maincontent-blur: 10px; --smh-maincontent-backdrop: blur(10px) saturate(120%); --smh-accent-rgb: 57, 197, 187; --smh-radius: 6px; }';
+  const { start, errors } = await fixture(t, bundle);
+  const { main } = await start();
+  await main.setViewportSize({ width: 1280, height: 720 });
+
+  await main.evaluate(() => {
+    const sb = document.createElement('div');
+    sb.id = 'test-lib-sidebar';
+    sb.style.cssText = 'width:260px;height:680px;background-color:rgb(23,29,37);display:inline-block;vertical-align:top;';
+
+    // Simulate Steam's "库筛选条件" panel anchored inside sidebar and overflowing to the right.
+    const pop = document.createElement('div');
+    pop.id = 'test-filter-popover';
+    pop.style.cssText = 'position:absolute;left:264px;top:90px;width:620px;height:420px;background-color:rgb(35,38,46);box-shadow:0 8px 24px rgba(0,0,0,0.5);';
+    pop.innerHTML = '<div id="test-filter-inner" style="width:280px;height:180px;background-color:rgb(28,32,40);">库筛选条件</div>';
+    sb.appendChild(pop);
+
+    // Main content comes AFTER sidebar in DOM order (previously painted on top due to backdrop-filter stacking context).
+    const mc = document.createElement('div');
+    mc.id = 'test-lib-main';
+    mc.style.cssText = 'width:980px;height:680px;margin-left:260px;margin-top:-680px;background-color:rgb(27,40,56);';
+    mc.textContent = '游戏详情与横幅';
+
+    document.body.appendChild(sb);
+    document.body.appendChild(mc);
+  });
+
+  await expect(main.locator('#test-lib-sidebar')).toHaveAttribute('data-smh-surface', 'sidebar');
+  await expect(main.locator('#test-lib-main')).toHaveAttribute('data-smh-surface', 'maincontent');
+  await expect(main.locator('#test-filter-popover')).toHaveAttribute('data-smh-surface', 'popover');
+  await expect(main.locator('#test-filter-inner')).not.toHaveAttribute('data-smh-surface');
+
+  const check = await main.evaluate(() => {
+    const sb = document.getElementById('test-lib-sidebar');
+    const mc = document.getElementById('test-lib-main');
+    const pop = document.getElementById('test-filter-popover');
+    const r = pop.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      sbZ: getComputedStyle(sb).zIndex,
+      sbPos: getComputedStyle(sb).position,
+      mcZ: getComputedStyle(mc).zIndex,
+      popZ: getComputedStyle(pop).zIndex,
+      popBg: getComputedStyle(pop).backgroundColor,
+      hitInsidePopover: !!(hit && pop.contains(hit))
+    };
+  });
+  expect(check.sbZ).toBe('6');
+  expect(check.sbPos).toBe('relative');
+  expect(check.mcZ).toBe('1');
+  expect(Number(check.popZ)).toBeGreaterThanOrEqual(40);
+  expect(check.popBg).toBe('rgba(14, 20, 30, 0.94)');
+  expect(check.hitInsidePopover).toBe(true);
+
+  await selectPack(main, '');
+  await expect(main.locator('#test-lib-sidebar')).not.toHaveAttribute('data-smh-surface');
+  await expect(main.locator('#test-lib-sidebar')).not.toHaveAttribute('data-smh-pos-rel');
+  await expect(main.locator('#test-filter-popover')).not.toHaveAttribute('data-smh-surface');
+  await expect(main.locator('#test-filter-popover')).not.toHaveAttribute('data-smh-popover-z');
+  expect(errors).toEqual([]);
+});

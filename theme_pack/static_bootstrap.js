@@ -1,4 +1,4 @@
-// @smh-meta ver=1.0.0 rev=2026122203
+// @smh-meta ver=1.0.1 rev=2026122801
 // Runs in Steam's SharedJSContext. One selection drives all desktop popups.
 (function () {
   if (window.__steamMhStaticBooted) return;

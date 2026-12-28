@@ -223,6 +223,14 @@ html.smh-enabled [data-smh-clear-pseudo="1"]::after {
   background-color: transparent !important;
 }
 
+html.smh-enabled [data-smh-pos-rel="1"] {
+  position: relative !important;
+}
+
+html.smh-enabled [data-smh-surface="sidebar"] {
+  z-index: 6 !important;
+}
+
 html.smh-enabled.smh-transparent-sidebar [data-smh-surface="sidebar"] {
   background-color: rgba(246, 249, 253, var(--smh-sidebar-alpha, 0.88)) !important;
   background-image: none !important;
@@ -233,11 +241,34 @@ html.smh-enabled.smh-transparent-sidebar [data-smh-surface="sidebar"] {
 }
 
 html.smh-enabled [data-smh-surface="maincontent"] {
+  z-index: 1 !important;
   background-color: rgba(252, 253, 255, var(--smh-maincontent-alpha, 0.86)) !important;
   background-image: none !important;
   backdrop-filter: var(--smh-maincontent-backdrop, blur(var(--smh-maincontent-blur, 12px)) saturate(120%)) !important;
   -webkit-backdrop-filter: var(--smh-maincontent-backdrop, blur(var(--smh-maincontent-blur, 12px)) saturate(120%)) !important;
   color: #182230 !important;
+}
+
+html.smh-enabled [data-smh-surface="popover"] {
+  background-color: rgba(248, 251, 255, 0.96) !important;
+  background-image: none !important;
+  backdrop-filter: blur(18px) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(120%) !important;
+  border: 1px solid #cfd9e6 !important;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22) !important;
+  border-radius: var(--smh-radius, 6px) !important;
+  color: #182230 !important;
+}
+
+html.smh-enabled [data-smh-surface="popover"] div,
+html.smh-enabled [data-smh-surface="popover"] span,
+html.smh-enabled [data-smh-surface="popover"] label {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled [data-smh-popover-z="1"] {
+  z-index: 40 !important;
 }
 
 html.smh-enabled [data-smh-surface="glass"],

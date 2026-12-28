@@ -1,4 +1,4 @@
-// @smh-meta ver=1.0.0 rev=2026122203
+// @smh-meta ver=1.0.1 rev=2026122801
 // SteamBackdrop Resilient DOM Adapter (Zone Mode)
 (function (mount) {
   if (document.currentScript?.id === 'steam-mh-shared-runtime') {
@@ -491,6 +491,40 @@
     return true;
   }
 
+  function isFloatingPopover(el, cs, rect, vw, vh) {
+    if (!el || rect.width >= vw * 0.88 && rect.height >= vh * 0.85) return false;
+    // 1) Filter/search popover overflowing out of the left GameList sidebar into the main pane.
+    var sb = el.parentElement && el.parentElement.closest ? el.parentElement.closest('[data-smh-surface="sidebar"]') : null;
+    if (sb && sb !== el) {
+      var sbRect = sb.getBoundingClientRect();
+      if (rect.left >= 180 || rect.right > sbRect.right + 40) {
+        return true;
+      }
+    }
+    // 2) Generic floating dialog/menu/filter panel (self or positioned ancestor within 3 levels).
+    var cur = el;
+    for (var depth = 0; depth <= 3 && cur && cur !== document.body && cur !== document.documentElement; depth++) {
+      var curCs = depth === 0 ? cs : window.getComputedStyle(cur);
+      if (curCs && (curCs.position === 'absolute' || curCs.position === 'fixed')) {
+        var curRect = depth === 0 ? rect : cur.getBoundingClientRect();
+        if (curRect.width < vw * 0.88 || curRect.height < vh * 0.85) {
+          var role = String(cur.getAttribute('role') || '').toLowerCase();
+          var roleHit = role === 'dialog' || role === 'menu' || role === 'listbox' || role === 'combobox';
+          var cls = (cur.className || '').toString();
+          var clsHit = /Popup|Popover|Modal|ContextMenu|DropDown|Dropdown|Filter|AdvancedSearch/i.test(cls);
+          var hasShadow = curCs.boxShadow && curCs.boxShadow !== 'none';
+          var z = parseInt(curCs.zIndex, 10);
+          var zHit = !isNaN(z) && z >= 2 && curRect.width < vw * 0.72 && curRect.height < vh * 0.82;
+          if (roleHit || clsHit || hasShadow || zHit) {
+            return true;
+          }
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
   function scanSurfaces() {
     if (!document.documentElement.classList.contains('smh-enabled')) return;
 
@@ -577,14 +611,35 @@
       el.setAttribute('data-smh-checked', checkKey);
 
       var parent = el.parentElement;
+      // 0) Keep floating popovers (e.g. Library Filter panel) opaque and above maincontent.
+      if (parent && parent.closest('[data-smh-surface="popover"]')) {
+        el.removeAttribute('data-smh-surface');
+        el.removeAttribute('data-smh-popover-z');
+        continue;
+      }
+      if (isFloatingPopover(el, cs, rect, vw, vh)) {
+        el.setAttribute('data-smh-surface', 'popover');
+        var curZ = parseInt(cs.zIndex, 10);
+        if ((cs.position === 'absolute' || cs.position === 'fixed') && (isNaN(curZ) || curZ < 40)) {
+          el.setAttribute('data-smh-popover-z', '1');
+        } else {
+          el.removeAttribute('data-smh-popover-z');
+        }
+        continue;
+      }
       // 1) Full-window root wrapper -> clear so wallpaper shows through
       if (rect.left <= 24 && rect.width >= vw * 0.78 && rect.height >= vh * 0.74) {
         el.setAttribute('data-smh-surface', 'clear');
       }
       // 2) Left GameList sidebar -> independent GameList blur & opacity (no nested double-stacking)
       else if (rect.left <= 24 && rect.width >= 180 && rect.width <= 460 && rect.height >= vh * 0.50) {
-        el.setAttribute('data-smh-surface',
-          (parent && parent.closest('[data-smh-surface="sidebar"]')) ? 'clear' : 'sidebar');
+        if (parent && parent.closest('[data-smh-surface="sidebar"]')) {
+          el.setAttribute('data-smh-surface', 'clear');
+          el.removeAttribute('data-smh-pos-rel');
+        } else {
+          el.setAttribute('data-smh-surface', 'sidebar');
+          if (cs.position === 'static') el.setAttribute('data-smh-pos-rel', '1');
+        }
       }
       // 3) Right MainContent library / game details region -> single outer surface controls blur & darkness
       else if (rect.left >= 180 && rect.width >= vw * 0.45 && rect.height >= vh * 0.45) {
@@ -690,13 +745,15 @@
     } else if (JSON.stringify(next.loadingAnim || null) !== JSON.stringify(previous?.loadingAnim || null)) {
       removeCustomLoaders();
     }
-    var tagged = document.querySelectorAll('[data-smh-surface],[data-smh-whatsnew],[data-smh-checked],[data-smh-was-dark],[data-smh-clear-pseudo],[data-smh-loader-compact],[data-smh-loader-hidden],[data-smh-accent-text],[data-smh-accent-bg]');
+    var tagged = document.querySelectorAll('[data-smh-surface],[data-smh-whatsnew],[data-smh-checked],[data-smh-was-dark],[data-smh-clear-pseudo],[data-smh-pos-rel],[data-smh-popover-z],[data-smh-loader-compact],[data-smh-loader-hidden],[data-smh-accent-text],[data-smh-accent-bg]');
     for (var i = 0; i < tagged.length; i++) {
       tagged[i].removeAttribute('data-smh-surface');
       tagged[i].removeAttribute('data-smh-whatsnew');
       tagged[i].removeAttribute('data-smh-checked');
       tagged[i].removeAttribute('data-smh-was-dark');
       tagged[i].removeAttribute('data-smh-clear-pseudo');
+      tagged[i].removeAttribute('data-smh-pos-rel');
+      tagged[i].removeAttribute('data-smh-popover-z');
       tagged[i].removeAttribute('data-smh-loader-compact');
       tagged[i].removeAttribute('data-smh-loader-hidden');
       tagged[i].removeAttribute('data-smh-accent-text');
