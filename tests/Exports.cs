@@ -1691,6 +1691,41 @@ class Exports
                 "Deleted template must be removed from store");
         }
 
+        // PackWorkspace.Initialize must auto-upgrade unmodified legacy light-theme.css and preserve custom edits.
+        {
+            string upRoot = Path.Combine(temp, "LightUpgradeWS");
+            string upPackDir = Path.Combine(upRoot, "packs", "亮色主题");
+            string upEffectsDir = Path.Combine(upPackDir, "effects");
+            Directory.CreateDirectory(upEffectsDir);
+            PackWorkspace.Create(upPackDir, new());
+            string legacyCss = "html.smh-enabled #popup_target > div { overflow: hidden !important; }\n";
+            string legacyHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(legacyCss))).ToLowerInvariant();
+            File.WriteAllText(Path.Combine(upEffectsDir, "light-theme.css"), legacyCss);
+            File.WriteAllText(Path.Combine(upEffectsDir, ".light-theme.sha256"), legacyHash);
+
+            string customRoot = Path.Combine(temp, "LightCustomWS");
+            string customPackDir = Path.Combine(customRoot, "packs", "亮色主题");
+            string customEffectsDir = Path.Combine(customPackDir, "effects");
+            Directory.CreateDirectory(customEffectsDir);
+            PackWorkspace.Create(customPackDir, new());
+            string userCss = "/* user customized light theme */\nhtml.smh-enabled body { color: #111; }\n";
+            File.WriteAllText(Path.Combine(customEffectsDir, "light-theme.css"), userCss);
+            File.WriteAllText(Path.Combine(customEffectsDir, ".light-theme.sha256"), legacyHash);
+
+            PackWorkspace.Initialize(upRoot, "");
+            string upgradedCss = File.ReadAllText(Path.Combine(upEffectsDir, "light-theme.css"));
+            Check(upgradedCss == PackExporter.Asset("light_theme.css") &&
+                !upgradedCss.Contains("html.smh-enabled #popup_target > div"),
+                "Unmodified legacy light-theme.css must auto-upgrade to latest asset");
+            Check(!EffectFiles.Load(upPackDir).ContainsKey("effects/.light-theme.sha256"),
+                "EffectFiles.Load must ignore .light-theme.sha256 sidecar");
+
+            PackWorkspace.Initialize(customRoot, "");
+            Check(File.ReadAllText(Path.Combine(customEffectsDir, "light-theme.css")) == userCss,
+                "User-edited light-theme.css must not be overwritten by auto-upgrade");
+        }
+
         Console.WriteLine("PASS: " + temp);
     }
 }

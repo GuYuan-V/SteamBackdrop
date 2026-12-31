@@ -591,20 +591,21 @@ html.smh-enabled .windowControlButton.closeButton:hover {
 }
 
 /* ============================================================
- * 全部下拉菜单、根菜单、顶部导航菜单与右键菜单（独立小弹窗，无需 smh-menu）
+ * 全部下拉菜单、根菜单、顶部导航菜单与右键菜单（仅限独立菜单弹窗 body.ContextMenuPopupBody）
  * ============================================================ */
-html.smh-enabled .ContextMenuPopupBody,
-html.smh-enabled #popup_target > div {
+html.smh-enabled body.ContextMenuPopupBody,
+html.smh-enabled body.ContextMenuPopupBody #popup_target > div {
   background: #ffffff !important;
   border: 1px solid #cfd9e6 !important;
   border-radius: 8px !important;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16) !important;
   color: #182230 !important;
-  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
 }
 
-html.smh-enabled #popup_target > div > div,
-html.smh-enabled #popup_target > div > div > div:not(.contextMenuItem):not([role="menuitem"]) {
+html.smh-enabled body.ContextMenuPopupBody #popup_target > div > div:not(._DialogInputContainer),
+html.smh-enabled body.ContextMenuPopupBody #popup_target > div > div > div:not(.contextMenuItem):not([role="menuitem"]):not([role="option"]):not(._DialogInputContainer) {
   background: transparent !important;
   color: #182230 !important;
 }
@@ -635,12 +636,132 @@ html.smh-enabled [role="menuitem"]:focus {
   color: #0969da !important;
 }
 
-html.smh-enabled #popup_target hr,
+html.smh-enabled body.ContextMenuPopupBody #popup_target hr,
 html.smh-enabled .contextMenuItemHR {
   border: 0 !important;
   height: 1px !important;
   margin: 0 10px !important;
   background: #e2e8f0 !important;
+}
+
+/* DialogDropDown 下拉菜单（设置 -> 存储空间、移动安装文件夹等） */
+html.smh-enabled .DialogMenuPosition ._DialogInputContainer,
+html.smh-enabled .AWM2T-sfNd0-._DialogInputContainer {
+  background: #ffffff !important;
+  border: 1px solid #cfd9e6 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16) !important;
+  color: #182230 !important;
+  overflow-y: auto !important;
+}
+
+html.smh-enabled button[role="option"],
+html.smh-enabled .S7ceo4XABGY- {
+  background: transparent !important;
+  color: #182230 !important;
+  border-radius: 6px !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled button[role="option"] div,
+html.smh-enabled button[role="option"] span,
+html.smh-enabled button[role="option"] svg,
+html.smh-enabled .S7ceo4XABGY- div,
+html.smh-enabled .S7ceo4XABGY- span,
+html.smh-enabled .S7ceo4XABGY- svg {
+  color: inherit !important;
+  fill: currentColor;
+}
+
+html.smh-enabled button[role="option"]:hover,
+html.smh-enabled button[role="option"]:focus,
+html.smh-enabled .S7ceo4XABGY-:hover,
+html.smh-enabled .S7ceo4XABGY-:focus {
+  background: #e8f1fb !important;
+  color: #0969da !important;
+}
+
+html.smh-enabled button[role="option"][aria-selected="true"],
+html.smh-enabled .S7ceo4XABGY-[aria-selected="true"] {
+  background: #dbeafe !important;
+  color: #0969da !important;
+  font-weight: 600 !important;
+}
+
+html.smh-enabled .HqQV85GkSvw- {
+  background-color: #e2e8f0 !important;
+}
+
+/* ============================================================
+ * 游戏安装弹窗与磁盘选择（InstallRequestDialog）亮色适配与交互保障
+ * ============================================================ */
+html.smh-enabled .InstallRequestDialog .DialogBody,
+html.smh-enabled .JZOtoRuE4jA- .DialogBody {
+  overflow-y: auto !important;
+}
+
+html.smh-enabled .InstallRequestDialog .DialogHeader,
+html.smh-enabled .JZOtoRuE4jA- .DialogHeader,
+html.smh-enabled .ElrCIVFSG1A- ._1RWxG4fspZg-,
+html.smh-enabled .JZOtoRuE4jA- .DialogToggle_Label,
+html.smh-enabled .InstallRequestDialog .DialogToggle_Label,
+html.smh-enabled ._2Plmbfezgpo- ._6GBp4WGks6g-,
+html.smh-enabled ._2Plmbfezgpo- .Eg1RdwcoEiY- {
+  color: #182230 !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .ElrCIVFSG1A- ._1RWxG4fspZg- {
+  color: #334155 !important;
+}
+
+html.smh-enabled .-L1rZRFyJLA- {
+  background: #eef4fb !important;
+  background-image: none !important;
+  border: 1px solid #cfd9e6 !important;
+  border-radius: 6px !important;
+  color: #182230 !important;
+  cursor: pointer !important;
+  pointer-events: auto !important;
+  text-shadow: none !important;
+}
+
+html.smh-enabled .-L1rZRFyJLA- div,
+html.smh-enabled .-L1rZRFyJLA- span,
+html.smh-enabled .-L1rZRFyJLA- svg {
+  color: inherit !important;
+  fill: currentColor;
+}
+
+html.smh-enabled .-L1rZRFyJLA-:hover,
+html.smh-enabled .-L1rZRFyJLA-.ZQNod3XvV4Y- {
+  background: #ddeafa !important;
+  border-color: #8cb4e4 !important;
+  color: #0f172a !important;
+}
+
+html.smh-enabled .-L1rZRFyJLA-.VWhP9TyH8qM-,
+html.smh-enabled .-L1rZRFyJLA-.VWhP9TyH8qM-:hover {
+  background: #0969da !important;
+  border-color: #0969da !important;
+  color: #ffffff !important;
+}
+
+html.smh-enabled .-L1rZRFyJLA-.VWhP9TyH8qM- *,
+html.smh-enabled .-L1rZRFyJLA-.VWhP9TyH8qM- svg {
+  color: #ffffff !important;
+  fill: currentColor;
+}
+
+html.smh-enabled .-L1rZRFyJLA- .kLNUV1Phcew-,
+html.smh-enabled .-L1rZRFyJLA- .Pp2iA4mf7bs-,
+html.smh-enabled .NuuGKahX2L4- {
+  color: #b45309 !important;
+}
+
+html.smh-enabled .-L1rZRFyJLA-.VWhP9TyH8qM- .kLNUV1Phcew-,
+html.smh-enabled .-L1rZRFyJLA-.VWhP9TyH8qM- .Pp2iA4mf7bs- {
+  color: #fef08a !important;
 }
 
 /* ============================================================

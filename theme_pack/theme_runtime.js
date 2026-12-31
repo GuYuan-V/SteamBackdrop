@@ -1,4 +1,4 @@
-// @smh-meta ver=1.0.1 rev=2026122801
+// @smh-meta ver=1.0.2 rev=2026123101
 // SteamBackdrop Resilient DOM Adapter (Zone Mode)
 (function (mount) {
   if (document.currentScript?.id === 'steam-mh-shared-runtime') {
@@ -525,6 +525,29 @@
     return false;
   }
 
+  function isModalOrInteractive(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = el.tagName;
+    if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'A') {
+      return true;
+    }
+    var role = String(el.getAttribute('role') || '').toLowerCase();
+    if (role === 'button' || role === 'option' || role === 'menuitem' || role === 'menuitemcheckbox' ||
+        role === 'menuitemradio' || role === 'radio' || role === 'checkbox' || role === 'switch' ||
+        role === 'tab' || role === 'combobox' || role === 'listbox' || role === 'slider') {
+      return true;
+    }
+    var cl = el.classList;
+    if (cl && (cl.contains('Focusable') || cl.contains('DialogButton') || cl.contains('DialogDropDown') ||
+        cl.contains('DialogToggleField') || cl.contains('contextMenuItem') || cl.contains('-L1rZRFyJLA-'))) {
+      return true;
+    }
+    if (el.closest && el.closest('dialog, .FullModalOverlay, .InstallRequestDialog, .JZOtoRuE4jA-, .ElrCIVFSG1A-, .DialogMenuPosition, .ContextMenuPopupBody')) {
+      return true;
+    }
+    return false;
+  }
+
   function scanSurfaces() {
     if (!document.documentElement.classList.contains('smh-enabled')) return;
 
@@ -562,6 +585,12 @@
 
       var rect = el.getBoundingClientRect();
       if (rect.width < 120 || rect.height < 36) continue;
+      if (isModalOrInteractive(el)) {
+        el.removeAttribute('data-smh-surface');
+        el.removeAttribute('data-smh-popover-z');
+        el.removeAttribute('data-smh-pos-rel');
+        continue;
+      }
       if (!isLoginWin && el.getAttribute('data-smh-checked') === checkKey) continue;
 
       var cs = window.getComputedStyle(el);

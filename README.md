@@ -18,7 +18,7 @@ Windows 上的 Steam 客户端美化制作与切换工具：支持图片/动态�
 安装包未做代码签名，可用以下命令核对同一版本的 `.sha256` 文件：
 
 ```powershell
-Get-FileHash .\SteamBackdrop-1.0.1-Setup-x64.exe -Algorithm SHA256
+Get-FileHash .\SteamBackdrop-1.0.2-Setup-x64.exe -Algorithm SHA256
 ```
 
 ### 运行模式对比

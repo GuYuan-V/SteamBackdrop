@@ -1135,3 +1135,199 @@ test('库筛选条件浮层不被右侧主面板遮挡、保持高可读底色�
   await expect(main.locator('#test-filter-popover')).not.toHaveAttribute('data-smh-popover-z');
   expect(errors).toEqual([]);
 });
+
+test('亮色主题安装弹窗选盘与存储下拉菜单可正常点击切换、不被 glass 覆盖且独立弹窗不裁切', async t => {
+  const bundle = catalog();
+  bundle.packs[0].varsCss = ':root { --smh-accent: #0969da; --smh-accent-hover: #218bff; --smh-accent-rgb: 9, 105, 218; --smh-global-alpha: 0; --smh-sidebar-alpha: 0.88; --smh-maincontent-alpha: 0.86; --smh-gamelist-blur: 10px; --smh-maincontent-blur: 12px; --smh-radius: 6px; --smh-font-family: "Microsoft YaHei UI", sans-serif; }';
+  bundle.packs[0].customCss = asset('light_theme.css');
+  const { start, errors } = await fixture(t, bundle);
+  const { shared, main } = await start();
+  await main.setViewportSize({ width: 1280, height: 720 });
+
+  // 场景 A：主窗口 <dialog> 内 InstallRequestDialog（模拟 Steam 原生未选中深灰底 #3d4450 与选中蓝底 #1a9fff）
+  await main.evaluate(() => {
+    const st = document.createElement('style');
+    st.textContent = `
+      #popup_target > div { overflow: visible; background: transparent; }
+      .FullModalOverlay { position: fixed; inset: 0; z-index: 1500; }
+      .ModalOverlayContent { position: fixed; inset: 0; }
+      .ModalPosition { display: flex; flex-direction: column; height: 100%; align-items: center; justify-content: center; }
+      dialog.djO4HBSaVEk- { outline: none; padding: 0; border: 0; background: transparent; }
+      .DesktopUI .-L1rZRFyJLA- { display: flex; align-items: center; height: 48px; padding: 8px 16px; margin: 4px 0; background: rgb(61, 68, 80); color: rgb(220, 222, 223); cursor: pointer; }
+      .DesktopUI .-L1rZRFyJLA-.VWhP9TyH8qM- { background: rgb(26, 159, 255); color: rgb(255, 255, 255); }
+      .DesktopUI .InstallRequestDialog .DialogBody { overflow-y: auto; max-height: 360px; }
+    `;
+    document.head.appendChild(st);
+    document.body.className = 'DesktopUI';
+
+    const pt = document.createElement('div');
+    pt.id = 'popup_target';
+    pt.innerHTML = '<div id="main-root-wrap" style="width:1280px;height:720px;"></div>';
+    const fmo = document.createElement('div');
+    fmo.className = 'FullModalOverlay';
+    fmo.innerHTML = `
+      <dialog class="djO4HBSaVEk-">
+        <div class="ModalOverlayContent active">
+          <div class="ModalPosition InstallRequestDialog">
+            <div class="DialogContent JZOtoRuE4jA-" style="width:540px;height:420px;background:rgb(37,40,46);">
+              <div class="DialogBody">
+                <div class="ElrCIVFSG1A-">
+                  <div class="_1RWxG4fspZg-">安装到</div>
+                  <div id="drive-list">
+                    <div id="drive-c" class="-L1rZRFyJLA- Focusable VWhP9TyH8qM-"><span>系统盘 (C:)</span></div>
+                    <div id="drive-d" class="-L1rZRFyJLA- Focusable"><span>游戏盘 (D:)</span></div>
+                    <div id="drive-e" class="-L1rZRFyJLA- Focusable"><span>固态盘 (E:)</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </dialog>
+    `;
+    fmo.querySelectorAll('.-L1rZRFyJLA-').forEach(row => {
+      row.addEventListener('click', () => {
+        fmo.querySelectorAll('.-L1rZRFyJLA-').forEach(r => r.classList.remove('VWhP9TyH8qM-'));
+        row.classList.add('VWhP9TyH8qM-');
+      });
+    });
+    document.body.appendChild(pt);
+    document.body.appendChild(fmo);
+    fmo.querySelector('dialog').showModal();
+    window.dispatchEvent(new Event('resize'));
+  });
+
+  // 等待超过 scanSurfaces 240ms 防抖后再验证（复现此前“过一会就点不了”的时序）
+  await main.waitForTimeout(400);
+  await main.evaluate(() => window.dispatchEvent(new Event('resize')));
+  await main.waitForTimeout(300);
+
+  const mainChecks = await main.evaluate(() => {
+    const rootWrap = document.getElementById('main-root-wrap');
+    const cs = getComputedStyle(rootWrap);
+    const d = document.getElementById('drive-d');
+    const r = d.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      overflowX: cs.overflowX,
+      overflowY: cs.overflowY,
+      bg: cs.backgroundColor,
+      dHit: !!(hit && d.contains(hit)),
+      headerColor: getComputedStyle(document.querySelector('._1RWxG4fspZg-')).color,
+      driveSurfaces: Array.from(document.querySelectorAll('.-L1rZRFyJLA-')).map(el => el.getAttribute('data-smh-surface'))
+    };
+  });
+  expect(mainChecks.overflowX).not.toBe('hidden');
+  expect(mainChecks.overflowY).not.toBe('hidden');
+  expect(mainChecks.bg).not.toBe('rgb(255, 255, 255)');
+  expect(mainChecks.dHit).toBe(true);
+  expect(mainChecks.headerColor).toBe('rgb(51, 65, 85)');
+  expect(mainChecks.driveSurfaces).toEqual([null, null, null]);
+
+  await main.locator('#drive-d').click();
+  await expect(main.locator('#drive-d')).toHaveClass(/VWhP9TyH8qM-/);
+  await expect(main.locator('#drive-d')).toHaveCSS('background-color', 'rgb(9, 105, 218)');
+  await expect(main.locator('#drive-d')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(main.locator('#drive-c')).toHaveCSS('background-color', 'rgb(238, 244, 251)');
+  await expect(main.locator('#drive-c')).toHaveCSS('color', 'rgb(24, 34, 48)');
+
+  // 二次扫描后再次切换 E 盘，确认不会被后续 scanSurfaces 锁死
+  await main.waitForTimeout(350);
+  await main.locator('#drive-e').click();
+  await expect(main.locator('#drive-e')).toHaveClass(/VWhP9TyH8qM-/);
+  await expect(main.locator('#drive-e')).toHaveCSS('background-color', 'rgb(9, 105, 218)');
+  await expect(main.locator('#drive-e')).not.toHaveAttribute('data-smh-surface');
+
+  // 场景 B1：独立弹出 InstallModal（onlyPopoutIfNeeded）不强制 overflow: hidden，多盘可滚动
+  const installPopup = await popup(shared, 'InstallModal_uid99', '安装');
+  await installPopup.setViewportSize({ width: 540, height: 420 });
+  await installPopup.evaluate(() => {
+    document.documentElement.classList.add('ModalDialogPopup');
+    document.body.className = 'fullheight ModalDialogBody DesktopUI';
+    const pt = document.createElement('div');
+    pt.id = 'popup_target';
+    pt.innerHTML = `
+      <div class="PopupFullWindow fullheight" id="pop-install-root" style="width:540px;height:420px;">
+        <div class="ModalPosition InstallRequestDialog">
+          <div class="DialogContent JZOtoRuE4jA-" style="height:400px;">
+            <div class="DialogBody" id="pop-install-body">
+              <div class="ElrCIVFSG1A-">
+                <div id="pop-drive-1" class="-L1rZRFyJLA- Focusable VWhP9TyH8qM-" style="height:56px;background:rgb(26,159,255);"><span>C:</span></div>
+                <div id="pop-drive-2" class="-L1rZRFyJLA- Focusable" style="height:56px;background:rgb(61,68,80);"><span>D:</span></div>
+                <div id="pop-drive-3" class="-L1rZRFyJLA- Focusable" style="height:56px;background:rgb(61,68,80);"><span>E:</span></div>
+                <div id="pop-drive-4" class="-L1rZRFyJLA- Focusable" style="height:56px;background:rgb(61,68,80);"><span>F:</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    pt.querySelectorAll('.-L1rZRFyJLA-').forEach(row => {
+      row.addEventListener('click', () => {
+        pt.querySelectorAll('.-L1rZRFyJLA-').forEach(r => r.classList.remove('VWhP9TyH8qM-'));
+        row.classList.add('VWhP9TyH8qM-');
+      });
+    });
+    document.body.appendChild(pt);
+    window.dispatchEvent(new Event('resize'));
+  });
+  await expect(installPopup.locator('html')).toHaveClass(/smh-enabled/);
+  await installPopup.waitForTimeout(350);
+  const popCheck = await installPopup.evaluate(() => ({
+    rootOverflowX: getComputedStyle(document.getElementById('pop-install-root')).overflowX,
+    rootOverflowY: getComputedStyle(document.getElementById('pop-install-root')).overflowY,
+    bodyOverflowY: getComputedStyle(document.getElementById('pop-install-body')).overflowY,
+    d2Surface: document.getElementById('pop-drive-2').getAttribute('data-smh-surface')
+  }));
+  expect(popCheck.rootOverflowX).not.toBe('hidden');
+  expect(popCheck.rootOverflowY).not.toBe('hidden');
+  expect(popCheck.bodyOverflowY).toBe('auto');
+  expect(popCheck.d2Surface).toBeNull();
+  await installPopup.locator('#pop-drive-2').click();
+  await expect(installPopup.locator('#pop-drive-2')).toHaveClass(/VWhP9TyH8qM-/);
+
+  // 场景 B2：ContextMenuPopupBody 存储下拉菜单 DialogDropDown 选项清晰且可滚动/点击
+  const menuPopup = await popup(shared, 'contextmenu_99', 'Menu');
+  await menuPopup.setViewportSize({ width: 280, height: 180 });
+  await menuPopup.evaluate(() => {
+    const st = document.createElement('style');
+    st.textContent = '.DialogMenuPosition { z-index: 1600; overflow: auto; }';
+    document.head.appendChild(st);
+    document.body.className = 'ContextMenuPopupBody';
+    const pt = document.createElement('div');
+    pt.id = 'popup_target';
+    pt.innerHTML = `
+      <div class="DialogMenuPosition visible" id="dd-pos" style="max-height:140px;">
+        <div class="AWM2T-sfNd0- _DialogInputContainer" id="dd-ctn">
+          <button type="button" role="option" class="S7ceo4XABGY-" id="opt-c" aria-selected="true"><div>系统盘 (C:)</div></button>
+          <button type="button" role="option" class="S7ceo4XABGY-" id="opt-d" aria-selected="false"><div>游戏盘 (D:)</div></button>
+          <button type="button" role="option" class="S7ceo4XABGY-" id="opt-e" aria-selected="false"><div>固态盘 (E:)</div></button>
+        </div>
+      </div>
+    `;
+    pt.querySelectorAll('button[role="option"]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pt.querySelectorAll('button[role="option"]').forEach(b => b.setAttribute('aria-selected', 'false'));
+        btn.setAttribute('aria-selected', 'true');
+      });
+    });
+    document.body.appendChild(pt);
+    window.dispatchEvent(new Event('resize'));
+  });
+  await expect(menuPopup.locator('html')).toHaveClass(/smh-enabled/);
+  await menuPopup.waitForTimeout(300);
+  const ddCheck = await menuPopup.evaluate(() => ({
+    posOverflowY: getComputedStyle(document.getElementById('dd-pos')).overflowY,
+    ctnBg: getComputedStyle(document.getElementById('dd-ctn')).backgroundColor,
+    ctnOverflowY: getComputedStyle(document.getElementById('dd-ctn')).overflowY,
+    optColor: getComputedStyle(document.getElementById('opt-d')).color
+  }));
+  expect(ddCheck.posOverflowY).toBe('auto');
+  expect(ddCheck.ctnBg).toBe('rgb(255, 255, 255)');
+  expect(ddCheck.ctnOverflowY).toBe('auto');
+  expect(ddCheck.optColor).toBe('rgb(24, 34, 48)');
+  await menuPopup.locator('#opt-d').click();
+  await expect(menuPopup.locator('#opt-d')).toHaveAttribute('aria-selected', 'true');
+  await expect(menuPopup.locator('#opt-d')).toHaveCSS('color', 'rgb(9, 105, 218)');
+  expect(errors).toEqual([]);
+});
